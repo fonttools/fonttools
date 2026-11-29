@@ -204,6 +204,22 @@ locationsC = [
 
 
 class VariationModelTest(object):
+    def test_reorder_masters(self):
+        model = VariationModel([{"wght": 1}, {}, {"wght": -1}])
+        values = [700, 400, 100]
+        target = {"wght": 0.5}
+        expected = model.interpolateFromMasters(target, values)
+        for order in ([2, 0, 1], [1, 2, 0]):
+            values = model.reorderMasters(values, iter(order))
+            assert model.interpolateFromMasters(target, values) == expected
+            assert [
+                model.origLocations[i] for i in model.reverseMapping
+            ] == model.locations
+
+        with pytest.raises(ValueError):
+            model.reorderMasters(values, [0, 0, 1])
+        assert model.interpolateFromMasters(target, values) == expected
+
     @pytest.mark.parametrize(
         "locations, axisOrder, sortedLocs, supports, deltaWeights",
         [

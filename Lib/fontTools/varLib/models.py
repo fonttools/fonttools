@@ -316,11 +316,13 @@ class VariationModel(object):
         keyFunc = self.getMasterLocationsSortKeyFunc(
             locations, axisOrder=self.axisOrder
         )
-        self.locations = sorted(locations, key=keyFunc)
-
-        # Mapping from user's master order to our master order
-        self.mapping = [self.locations.index(l) for l in locations]
-        self.reverseMapping = [locations.index(l) for l in self.locations]
+        self.reverseMapping = sorted(
+            range(len(locations)), key=lambda i: keyFunc(locations[i])
+        )
+        self.locations = [locations[i] for i in self.reverseMapping]
+        self.mapping = [0] * len(locations)
+        for sortedIndex, originalIndex in enumerate(self.reverseMapping):
+            self.mapping[originalIndex] = sortedIndex
 
         self._computeMasterSupports()
         self._subModels = {}
@@ -413,13 +415,17 @@ class VariationModel(object):
     def reorderMasters(self, master_list, mapping):
         # For changing the master data order without
         # recomputing supports and deltaWeights.
+        mapping = list(mapping)
         new_list = [master_list[idx] for idx in mapping]
+        new_mapping = [self.mapping[idx] for idx in mapping]
+        first_index = {}
+        for i, sorted_index in enumerate(new_mapping):
+            first_index.setdefault(sorted_index, i)
+        if len(first_index) != len(self.locations):
+            raise ValueError("Reordered masters must include every location")
         self.origLocations = [self.origLocations[idx] for idx in mapping]
-        locations = [
-            {k: v for k, v in loc.items() if v != 0.0} for loc in self.origLocations
-        ]
-        self.mapping = [self.locations.index(l) for l in locations]
-        self.reverseMapping = [locations.index(l) for l in self.locations]
+        self.mapping = new_mapping
+        self.reverseMapping = [first_index[i] for i in range(len(self.locations))]
         self._subModels = {}
         return new_list
 
