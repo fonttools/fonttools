@@ -400,6 +400,38 @@ def _merge_and_recompile(fontfiles, options=None):
     return ttLib.TTFont(buf)
 
 
+@pytest.mark.parametrize(
+    "table, shared, unique, rule",
+    [
+        ("GSUB", "salt", "ss01", "sub {} by {}"),
+        ("GPOS", "kern", "vkrn", "pos {} -20"),
+    ],
+)
+def test_merge_sorts_feature_records(table, shared, unique, rule):
+    fonts = []
+    for first_gid in (0xE100, 0xE200):
+        font = ttLib.TTFont(_make_fontfile_with_glyphs(first_gid, 3))
+        statement = rule.format(*font.getGlyphOrder()[1:])
+        features = f"feature {shared} {{ script latn; {statement}; }} {shared};"
+        if not fonts:
+            features += f"feature {unique} {{ script grek; {statement}; }} {unique};"
+        addOpenTypeFeaturesFromString(font, features)
+        fonts.append(_compile(font))
+
+    layout = _merge_and_recompile(fonts)[table].table
+    records = layout.FeatureList.FeatureRecord
+    assert [record.FeatureTag for record in records] == [shared, unique]
+    features_by_script = {}
+    for script in layout.ScriptList.ScriptRecord:
+        (index,) = script.Script.DefaultLangSys.FeatureIndex
+        record = records[index]
+        features_by_script[script.ScriptTag] = (
+            record.FeatureTag,
+            record.Feature.LookupCount,
+        )
+    assert features_by_script == {"grek": (unique, 1), "latn": (shared, 2)}
+
+
 @pytest.mark.parametrize("first_in_memory", [False, True])
 def test_merge_ttfont_inputs(first_in_memory, tmp_path):
     first = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 2))

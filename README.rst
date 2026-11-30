@@ -264,7 +264,7 @@ Acknowledgments
 In alphabetical order:
 
 1915rising, aschmitz, Olivier Berten, Samyak Bhuta, Erik van Blokland, Petr van Blokland,
-Jelle Bosma, Sascha Brawer, Tom Byrer, cakirmert, CAOShurong, Antonio Cavedoni,
+Jelle Bosma, Boulea7, Sascha Brawer, Tom Byrer, cakirmert, CAOShurong, Antonio Cavedoni,
 ChipLab, Frédéric Coiffier,
 Vincent Connare, David Corbett, Simon Cozens, Dave Crossland,
 Zihan Dai, Simon Daniels,

@@ -530,6 +530,7 @@ def layoutPostMerge(font):
             # Collect unregistered (new) features.
             featureMap = GregariousIdentityDict(featureList.FeatureRecord)
             scriptList.mapFeatures(featureMap)
+            featureList.FeatureRecord.sort(key=lambda record: record.FeatureTag)
 
             # Record used features.
             featureMap = AttendanceRecordingIdentityDict(featureList.FeatureRecord)
