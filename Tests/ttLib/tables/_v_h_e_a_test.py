@@ -136,6 +136,16 @@ class VheaCompileOrToXMLTest(unittest.TestCase):
         vhea.tableVersion = 0x00011000
         self.assertEqual(VHEA_DATA_VERSION_11, vhea.compile(self.font))
 
+    def test_compile_version_11_typographic_metrics(self):
+        vhea = self.font["vhea"]
+        vhea.tableVersion = 0x00011000
+        vhea.vertTypoAscender = 600
+        vhea.vertTypoDescender = -400
+        vhea.vertTypoLineGap = 20
+
+        data = self.font.getTableData("vhea")
+        self.assertEqual(data[4:10], deHexStr("0258 FE70 0014"))
+
     def test_compile_version_11_as_float(self):
         vhea = self.font["vhea"]
         vhea.tableVersion = 1.0625
@@ -227,6 +237,13 @@ class VheaDecompileOrFromXMLTest(unittest.TestCase):
         )
         for key in vhea.__dict__:
             self.assertEqual(getattr(vhea, key), VHEA_VERSION_10_AS_DICT[key])
+
+    def test_decompile_version_11_typographic_metrics(self):
+        vhea = self.font["vhea"]
+        vhea.decompile(VHEA_DATA_VERSION_11, self.font)
+        self.assertEqual(vhea.vertTypoAscender, 500)
+        self.assertEqual(vhea.vertTypoDescender, -500)
+        self.assertEqual(vhea.vertTypoLineGap, 0)
 
     def test_fromXML_version_11(self):
         vhea = self.font["vhea"]
