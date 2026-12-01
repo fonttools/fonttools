@@ -22,6 +22,8 @@ def _get_layout_lists(table):
 
 
 def _get_mark_glyph_sets_def(table):
+    if not table or table.table.Version < 0x00010002:
+        return None
     table = table.table
     return getattr(table, "MarkGlyphSetsDef2", None) or getattr(
         table, "MarkGlyphSetsDef", None
@@ -432,7 +434,22 @@ def mapLookups(self, lookupMap):
 @add_method(otTables.Lookup)
 def mapMarkFilteringSets(self, markFilteringSetMap):
     if self.LookupFlag & 0x0010:
-        self.MarkFilteringSet = markFilteringSetMap[self.MarkFilteringSet]
+        try:
+            self.MarkFilteringSet = markFilteringSetMap[self.MarkFilteringSet]
+        except KeyError:
+            missing = (
+                self.MarkFilteringSet
+                if isinstance(self.MarkFilteringSet, int)
+                else "<unmapped>"
+            )
+            log.warning(
+                "Lookup references missing MarkFilteringSet %s; "
+                "clearing UseMarkFilteringSet flag and ignoring marks.",
+                missing,
+            )
+            self.MarkFilteringSet = None
+            self.LookupFlag &= ~0x0010
+            self.LookupFlag |= 0x0008
 
 
 @add_method(otTables.LookupList)
@@ -499,12 +516,13 @@ def layoutPreMerge(font):
             lookupList.mapLookups(lookupMap)
             featureList.mapLookups(lookupMap)
 
-            markGlyphSetsDef = _get_mark_glyph_sets_def(GDEF) if GDEF else None
-            if GDEF and GDEF.table.Version >= 0x00010002 and markGlyphSetsDef:
-                markFilteringSetMap = {
-                    i: v for i, v in enumerate(markGlyphSetsDef.Coverage)
-                }
-                lookupList.mapMarkFilteringSets(markFilteringSetMap)
+            markGlyphSetsDef = _get_mark_glyph_sets_def(GDEF)
+            markFilteringSetMap = (
+                {i: v for i, v in enumerate(markGlyphSetsDef.Coverage) if v is not None}
+                if markGlyphSetsDef
+                else {}
+            )
+            lookupList.mapMarkFilteringSets(markFilteringSetMap)
 
         if featureList and scriptList:
             featureMap = {i: v for i, v in enumerate(featureList.FeatureRecord)}
@@ -572,10 +590,10 @@ def layoutPostMerge(font):
 
             lookupList.LookupCount = len(lookupList.Lookup)
 
-            if GDEF and GDEF.table.Version >= 0x00010002:
-                markGlyphSetsDef = _get_mark_glyph_sets_def(GDEF)
-                if markGlyphSetsDef:
-                    markFilteringSetMap = NonhashableDict(markGlyphSetsDef.Coverage)
-                    lookupList.mapMarkFilteringSets(markFilteringSetMap)
+            markGlyphSetsDef = _get_mark_glyph_sets_def(GDEF)
+            markFilteringSetMap = NonhashableDict(
+                markGlyphSetsDef.Coverage if markGlyphSetsDef else ()
+            )
+            lookupList.mapMarkFilteringSets(markFilteringSetMap)
 
     # TODO FeatureParams nameIDs

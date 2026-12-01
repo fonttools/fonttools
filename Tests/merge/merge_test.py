@@ -5,7 +5,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.beyond64k import upper_tables
 from fontTools.fontBuilder import FontBuilder
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
-from fontTools.merge import Merger, main as merge_main
+from fontTools.merge import Merger, Options, main as merge_main
 from fontTools.otlLib.builder import buildMathTable
 import difflib
 import os
@@ -929,6 +929,90 @@ def test_merge_MATH():
         r.VariantGlyph
         for r in variants.HorizGlyphConstruction[0].MathGlyphVariantRecord
     ] == ["minus"]
+
+
+def _make_fontfile_with_mark_filtering_set(
+    codepoint,
+    glyph_name,
+    mark_glyph,
+    mark_codepoint,
+    *,
+    corrupt_idx=None,
+    drop_gdef=False,
+):
+    glyphOrder = [".notdef", glyph_name, mark_glyph]
+    fb = FontBuilder(unitsPerEm=1000)
+    fb.setupGlyphOrder(glyphOrder)
+    fb.setupCharacterMap({codepoint: glyph_name, mark_codepoint: mark_glyph})
+    fb.setupGlyf({gn: Glyph() for gn in glyphOrder})
+    fb.setupHorizontalMetrics({gn: (500, 0) for gn in glyphOrder})
+    fb.setupHorizontalHeader()
+    fb.setupNameTable({"familyName": "TestMarkSet", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    addOpenTypeFeaturesFromString(
+        fb.font,
+        f"""
+        feature ccmp {{
+            lookup mark_lookup {{
+                lookupflag UseMarkFilteringSet [{mark_glyph}];
+                sub {glyph_name} by {glyph_name};
+            }} mark_lookup;
+        }} ccmp;
+        """,
+    )
+    if corrupt_idx is not None:
+        fb.font["GSUB"].table.LookupList.Lookup[0].MarkFilteringSet = corrupt_idx
+    if drop_gdef:
+        del fb.font["GDEF"]
+    return _compile(fb.font)
+
+
+def test_merge_missing_mark_filtering_set():
+    # https://github.com/fonttools/fonttools/issues/3863
+    fontfiles = [
+        _make_fontfile_with_mark_filtering_set(
+            0xE000, "a", "mark1", 0xE100, corrupt_idx=4
+        ),
+        _make_fontfile_with_mark_filtering_set(0xE001, "b", "mark2", 0xE101),
+    ]
+    merged = _merge_and_recompile(fontfiles)
+    lookups = merged["GSUB"].table.LookupList.Lookup
+    assert (lookups[0].LookupFlag, getattr(lookups[0], "MarkFilteringSet", None)) == (
+        8,
+        None,
+    )
+    assert (lookups[1].LookupFlag, lookups[1].MarkFilteringSet) == (16, 1)
+
+
+def test_merge_mark_filtering_set_without_gdef():
+    fontfiles = [
+        _make_fontfile_with_mark_filtering_set(
+            0xE000, "a", "mark1", 0xE100, drop_gdef=True
+        ),
+        _make_fontfile_with_mark_filtering_set(0xE001, "b", "mark2", 0xE101),
+    ]
+    merged = _merge_and_recompile(fontfiles)
+    lookups = merged["GSUB"].table.LookupList.Lookup
+    assert (lookups[0].LookupFlag, getattr(lookups[0], "MarkFilteringSet", None)) == (
+        8,
+        None,
+    )
+    assert (lookups[1].LookupFlag, lookups[1].MarkFilteringSet) == (16, 0)
+
+
+def test_merge_mark_filtering_set_drop_gdef():
+    fontfiles = [
+        _make_fontfile_with_mark_filtering_set(0xE000, "a", "mark1", 0xE100),
+        _make_fontfile_with_mark_filtering_set(0xE001, "b", "mark2", 0xE101),
+    ]
+    merged = _merge_and_recompile(fontfiles, options=Options(drop_tables={"GDEF"}))
+    assert "GDEF" not in merged
+    lookups = merged["GSUB"].table.LookupList.Lookup
+    assert all(
+        (l.LookupFlag, getattr(l, "MarkFilteringSet", None)) == (8, None)
+        for l in lookups
+    )
 
 
 if __name__ == "__main__":
