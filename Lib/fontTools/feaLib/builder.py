@@ -1911,7 +1911,8 @@ class Builder(object):
 
     def makeOpenTypeValueRecord(self, location, v, pairPosContext):
         """ast.ValueRecord --> otBase.ValueRecord"""
-        if not v:
+        # A single positioning <NULL> needs a ValueRecord with ValueFormat 0.
+        if v is None or (pairPosContext and not v):
             return None
 
         vr = {}
