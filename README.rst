@@ -268,7 +268,7 @@ Jelle Bosma, Boulea7, Sascha Brawer, Tom Byrer, cakirmert, CAOShurong, Antonio C
 ChipLab, Frédéric Coiffier,
 Vincent Connare, David Corbett, Simon Cozens, Dave Crossland,
 Zihan Dai, Simon Daniels,
-Peter Dekkers, Behdad Esfahbod, Behnam Esfahbod, Hannes Famira,
+Peter Dekkers, echo666939, Behdad Esfahbod, Behnam Esfahbod, Hannes Famira,
 Luis Figueroa, Sam Fishman,
 Matt Fontaine, Takaaki Fuji, Rob Hagemans, Yannis Haralambous, Greg Hitchcock,
 Jeremie Hornus, Khaled Hosny, John Hudson, Denis Moyogo Jacquerye, Jack Jansen,
