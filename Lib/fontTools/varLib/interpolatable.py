@@ -869,7 +869,10 @@ def main(args=None, *, _prepare=False):
     parser.add_argument(
         "--glyphs",
         action="store",
-        help="Space-separate name of glyphs to check",
+        help=(
+            "Space-separated glyph names to check, quoted as one argument "
+            '(e.g. "A B C")'
+        ),
     )
     parser.add_argument(
         "--show-all",
