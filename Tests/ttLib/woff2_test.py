@@ -1118,6 +1118,38 @@ class WOFF2HmtxTableTest(object):
             "two": (500, 40),
         }
 
+    def test_reconstruct_preserves_number_of_metrics(self, ttFont):
+        # The reconstructed data must contain exactly numberOfHMetrics
+        # long metrics, even when trailing advances repeat the last one;
+        # the generic hmtx compiler would trim those and produce data
+        # inconsistent with the font's hhea table (issue #4484).
+        hmtxTable = WOFF2HmtxTable()
+
+        data = (
+            b"\x03"  # 00000011 | bits 0 and 1 are set (no sidebearings arrays)
+            # advanceWidthArray
+            b"\x01\xf4"  # .notdef: 500
+            b"\x02X"  # space: 600
+            b"\x02&"  # A: 550
+            b"\x00\x00"  # acutecomb: 0
+            b"\x02&"  # Aacute: 550
+            b"\x01\xf4"  # zero: 500
+        )
+
+        reconstructedData = hmtxTable.reconstruct(data, ttFont)
+
+        assert ttFont["hhea"].numberOfHMetrics == 6
+        assert reconstructedData == (
+            b"\x01\xf4\x002"  # .notdef: (500, 50)
+            b"\x02X\x00\x00"  # space: (600, 0)
+            b"\x02&\x00("  # A: (550, 40)
+            b"\x00\x00\xff\xd8"  # acutecomb: (0, -40)
+            b"\x02&\x00("  # Aacute: (550, 40)
+            b"\x01\xf4\x00\x1e"  # zero: (500, 30)
+            b"\x002"  # one: 50
+            b"\x00("  # two: 40
+        )
+
     def test_reconstruct_proportional_sidebearings(self, ttFont):
         hmtxTable = WOFF2HmtxTable()
 
