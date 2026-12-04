@@ -21,6 +21,11 @@ class LazyList(UserList):
         if isinstance(k, slice):
             indices = range(*k.indices(len(self)))
             return [self[i] for i in indices]
+        n = len(self)
+        if k < 0:
+            k += n
+        if not 0 <= k < n:
+            raise IndexError("list index out of range")
         v = self.data[k]
         if callable(v):
             v = v(k)

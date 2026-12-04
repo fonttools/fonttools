@@ -481,6 +481,30 @@ class LazyListTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             tuple() + LazyList()
 
+    def test_negative_index(self):
+        loaded = []
+
+        def loader(i):
+            loaded.append(i)
+            return i * 10
+
+        ll = LazyList([loader, loader, loader])
+        self.assertEqual(20, ll[-1])
+        self.assertEqual([2], loaded)
+        self.assertEqual(20, ll[2])
+        self.assertEqual([2], loaded)
+        self.assertEqual(0, ll[-3])
+
+    def test_index_out_of_range(self):
+        def loader(i):
+            raise AssertionError("loader must not be called")
+
+        ll = LazyList([loader, loader])
+        with self.assertRaises(IndexError):
+            ll[2]
+        with self.assertRaises(IndexError):
+            ll[-3]
+
 
 def _readCFF2Index(data, lazy):
     conv = otConverters.CFF2Index("Item", None, None)
