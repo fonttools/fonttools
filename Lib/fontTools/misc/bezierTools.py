@@ -878,10 +878,10 @@ def solveCubic(a, b, c, d):
         >>> solveCubic(1.0, -4.5, 6.75, -3.375)
         [1.5, 1.5, 1.5]
         >>> solveCubic(-12.0, 18.0, -9.0, 1.50023651123)
-        [0.5, 0.5, 0.5]
+        [0.527012]
         >>> solveCubic(
         ...     9.0, 0.0, 0.0, -7.62939453125e-05
-        ... ) == [-0.0, -0.0, -0.0]
+        ... ) == [0.02039]
         True
     """
     #
@@ -904,15 +904,15 @@ def solveCubic(a, b, c, d):
 
     R2 = R * R
     Q3 = Q * Q * Q
-    R2 = 0 if R2 < epsilon else R2
-    Q3 = 0 if abs(Q3) < epsilon else Q3
+    R2 = 0 if R2 < epsilon**2 else R2
+    Q3 = 0 if abs(Q3) < epsilon**3 else Q3
 
     R2_Q3 = R2 - Q3
 
     if R2 == 0.0 and Q3 == 0.0:
         x = round(-a1 / 3.0, epsilonDigits)
         return [x, x, x]
-    elif R2_Q3 <= epsilon * 0.5:
+    elif Q3 > 0 and R2_Q3 <= epsilon * 0.5:
         # The epsilon * .5 above ensures that Q3 is not zero.
         theta = acos(max(min(R / sqrt(Q3), 1.0), -1.0))
         rQ2 = -2.0 * sqrt(Q)
