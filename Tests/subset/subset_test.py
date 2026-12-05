@@ -1440,6 +1440,22 @@ class SubsetTest:
         # check all glyphs are kept via GSUB closure, no changes expected
         self.expect_ttx(subsetfont, ttx)
 
+    def test_recommended_glyphs_cmap(self):
+        fontpath = self.compile_font(self.getpath("TestGVAR.ttx"), ".ttf")
+        subsetpath = self.temp_path(".ttf")
+        subset.main(
+            [
+                fontpath,
+                "--text=",
+                "--recommended-glyphs",
+                "--no-ignore-missing-unicodes",
+                "--output-file=" + subsetpath,
+            ]
+        )
+        with TTFont(subsetpath) as font:
+            assert font.getBestCmap() == {0x20: "space"}
+            assert font.getGlyphOrder() == [".notdef", "space"]
+
     def test_cmap_prune_format12(self):
         fontpath = self.compile_font(self.getpath("CmapSubsetTest.ttx"), ".ttf")
         subsetpath = self.temp_path(".ttf")
