@@ -685,7 +685,7 @@ def splitCubicAtTC(pt1, pt2, pt3, pt4, *ts):
         Curve segments (each curve segment being four complex numbers).
     """
     a, b, c, d = calcCubicParametersC(pt1, pt2, pt3, pt4)
-    ts = list(ts)
+    ts = sorted(ts)
     ts.insert(0, 0.0)
     ts.append(1.0)
     for i in range(len(ts) - 1):
@@ -751,7 +751,7 @@ def splitCubicIntoTwoAtTC(pt1, pt2, pt3, pt4, t):
 
 
 def _splitQuadraticAtT(a, b, c, *ts):
-    ts = list(ts)
+    ts = sorted(ts)
     segments = []
     ts.insert(0, 0.0)
     ts.append(1.0)
@@ -778,7 +778,7 @@ def _splitQuadraticAtT(a, b, c, *ts):
 
 
 def _splitCubicAtT(a, b, c, d, *ts):
-    ts = list(ts)
+    ts = sorted(ts)
     ts.insert(0, 0.0)
     ts.append(1.0)
     segments = []

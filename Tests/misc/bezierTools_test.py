@@ -171,6 +171,19 @@ def test_splitQuadraticAtT_robustness():
     assert tail[-1] == segment[-1]
 
 
+def test_splitAtT_unsorted_ts():
+    quad = ((0, 0), (50, 100), (100, 0))
+    assert splitQuadraticAtT(*quad, 0.75, 0.5) == splitQuadraticAtT(*quad, 0.5, 0.75)
+
+    cubic = ((0, 0), (25, 100), (75, 100), (100, 0))
+    assert splitCubicAtT(*cubic, 0.75, 0.5) == splitCubicAtT(*cubic, 0.5, 0.75)
+
+    cubic_c = (0 + 0j, 25 + 100j, 75 + 100j, 100 + 0j)
+    assert list(splitCubicAtTC(*cubic_c, 0.75, 0.5)) == list(
+        splitCubicAtTC(*cubic_c, 0.5, 0.75)
+    )
+
+
 def test_splitQuadratic_robustness():
     # Without the fixup the tail ends at (-143.85999999999996, -158.18399999999994).
     segment = ((69.996, 92.927), (286.522, 231.449), (-143.86, -158.184))
