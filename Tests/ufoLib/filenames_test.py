@@ -76,6 +76,23 @@ class TestFilenames(unittest.TestCase):
             "00000.AAAAA000000000000001.0000000000",
         )
 
+    def test_iterator_existing(self):
+        # #4303: iterator inputs must give the same result as lists
+        existing = [
+            "a000000000000002.glif",
+            "a000000000000001.glif",
+            "a.glif",
+        ]
+        self.assertEqual(
+            userNameToFileName("a", existing=iter(existing), suffix=".glif"),
+            "a000000000000003.glif",
+        )
+        self.assertEqual(
+            handleClash1("a", existing=iter(existing), suffix=".glif"),
+            "a000000000000003.glif",
+        )
+        self.assertEqual(handleClash2(existing=iter(["2", "1"])), "3")
+
     def test_handleClash2(self):
         prefix = ("0" * 5) + "."
         suffix = "." + ("0" * 10)
