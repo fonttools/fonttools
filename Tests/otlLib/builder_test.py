@@ -1489,12 +1489,20 @@ class ClassDefBuilderTest(object):
         assert not b.canAdd({"a", "b", "c", "d", "e", "f"})
         assert not b.canAdd({"d", "e", "f"})
         assert not b.canAdd({"f"})
+        assert not b.canAdd(["g", "g"])
+        assert not b.canAdd(["g", "h", "g"])
 
     def test_add_exception(self):
         b = builder.ClassDefBuilder(useClass0=True)
         b.add({"a", "b", "c"})
         with pytest.raises(error.OpenTypeLibError):
             b.add({"a", "d"})
+        assert b.canAdd(["d"])
+        assert b.classes_ == {("a", "b", "c")}
+        with pytest.raises(error.OpenTypeLibError):
+            b.add(["e", "e"])
+        assert b.canAdd(["e"])
+        assert b.classes_ == {("a", "b", "c")}
 
 
 buildStatTable_test_data = [
