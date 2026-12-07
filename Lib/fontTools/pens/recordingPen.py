@@ -336,7 +336,7 @@ def lerpRecordings(recording1, recording2, factor=0.5):
 
         mid_args = [
             (x1 + (x2 - x1) * factor, y1 + (y2 - y1) * factor)
-            for (x1, y1), (x2, y2) in zip(args1, args2)
+            for (x1, y1), (x2, y2) in zip(args1, args2, strict=True)
         ]
         if has_sentinel:
             mid_args.append(None)
