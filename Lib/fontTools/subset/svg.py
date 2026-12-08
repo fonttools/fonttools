@@ -65,7 +65,7 @@ def iter_referenced_ids(tree: etree.Element) -> Iterator[str]:
         "starts-with(@xlink:href, '#') "
         "or starts-with(@fill, 'url(#') "
         "or starts-with(@clip-path, 'url(#') "
-        "or contains(@style, ':url(#') "
+        "or contains(@style, 'url(#') "
         "]",
     )
     for el in chain([tree], find_svg_elements_with_references(tree)):
