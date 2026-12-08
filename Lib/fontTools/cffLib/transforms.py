@@ -192,9 +192,19 @@ class _DehintingT2Decompiler(T2WidthExtractor):
             self._css.add(charString)
 
         if hints.status != 2:
-            # Check from last_check, make sure we didn't have any operators.
-            for i in range(hints.last_checked, len(charString.program) - 1):
-                if isinstance(charString.program[i], str):
+            # A CFF charstring ends with return or endchar, which are not
+            # content. A CFF2 one has no terminator, so check its last token.
+            end = len(charString.program)
+            if end and charString.program[-1] in ("return", "endchar"):
+                end -= 1
+            for i in range(hints.last_checked, end):
+                token = charString.program[i]
+                # A final blend can supply stem operands to the caller,
+                # and a final vsindex can select the regions for them.
+                if token in ("blend", "vsindex") and i + 1 == len(charString.program):
+                    hints.status = 1
+                    break
+                if isinstance(token, str):
                     hints.status = 2
                     break
                 else:
