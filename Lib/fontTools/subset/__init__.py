@@ -4125,7 +4125,7 @@ class Subsetter(object):
         return [t for t in tags if t != "GlyphOrder"]
 
     def subset(self, font):
-        with _compact_layout_tables(font):
+        with _compact_layout_tables(font, skip=self.options.drop_tables):
             self._prune_pre_subset(font)
             self._closure_glyphs(font)
             self._subset_glyphs(font)
