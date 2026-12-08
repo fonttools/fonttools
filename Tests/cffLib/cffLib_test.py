@@ -482,6 +482,21 @@ def test_remove_unused_subroutines_sparse_indices(local):
         # The subroutine ends with an operand of the caller's operator.
         ([[10, 20, "hstem", 258]], [], ["hmoveto", 84, 585, 217, 71, "hlineto"]),
         (
+            [[5, 1, -1, 1, "blend", 30]],
+            [10, 20, "hstemhm"],
+            ["hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[5, 1, -1, 1, "blend"]],
+            [10, 20, "hstemhm"],
+            [30, 2, -1, 1, "blend", "hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[20, "hstem"]],
+            [10, 3, -2, 1, "blend"],
+            [258, "hmoveto", 84, "hlineto"],
+        ),
+        (
             [[5, 1, -1, 1, "blend"]],
             [10, 20, "hstemhm"],
             [30, "hintmask", b"\xc0", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
@@ -506,6 +521,9 @@ def test_remove_unused_subroutines_sparse_indices(local):
     ids=[
         "operator",
         "operand",
+        "blend-with-trailing-operand",
+        "blend-in-caller-before-mask",
+        "blend-in-caller-before-stem-call",
         "blend-before-mask",
         "blend-before-stem-call",
         "blend-after-move",

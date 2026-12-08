@@ -199,12 +199,11 @@ class _DehintingT2Decompiler(T2WidthExtractor):
                 end -= 1
             for i in range(hints.last_checked, end):
                 token = charString.program[i]
-                # A final blend can supply stem operands to the caller,
-                # and a final vsindex can select the regions for them.
-                if token in ("blend", "vsindex") and i + 1 == len(charString.program):
+                # A final vsindex can select regions for the caller's stem operands.
+                if token == "vsindex" and i + 1 == len(charString.program):
                     hints.status = 1
                     break
-                if isinstance(token, str):
+                if self._ends_hint_operands(token):
                     hints.status = 2
                     break
                 else:
@@ -213,6 +212,11 @@ class _DehintingT2Decompiler(T2WidthExtractor):
 
         if old_hints:
             assert hints.__dict__ == old_hints.__dict__
+
+    @staticmethod
+    def _ends_hint_operands(token):
+        # A blend leaves values on the stack for the eventual stem or path operator.
+        return isinstance(token, str) and token != "blend"
 
     def op_callsubr(self, index):
         subr = self.localSubrs[self.operandStack[-1] + self.localBias]
@@ -257,7 +261,7 @@ class _DehintingT2Decompiler(T2WidthExtractor):
         if hints.status != 2:
             # Check from last_check, see if we may be an implicit vstem
             for i in range(hints.last_checked, index - 1):
-                if isinstance(cs.program[i], str):
+                if self._ends_hint_operands(cs.program[i]):
                     hints.status = 2
                     break
             else:
@@ -283,7 +287,7 @@ class _DehintingT2Decompiler(T2WidthExtractor):
         # any operators.
         if hints.status != 2:
             for i in range(hints.last_checked, index - 1):
-                if isinstance(cs.program[i], str):
+                if self._ends_hint_operands(cs.program[i]):
                     hints.status = 2
                     break
             hints.last_checked = index
