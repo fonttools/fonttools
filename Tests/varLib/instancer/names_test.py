@@ -352,6 +352,63 @@ def test_updateNameTable_existing_subfamily_name_is_not_regular(varfont):
     _test_name_records(varfont, expected, isNonRIBBI=True)
 
 
+def test_updateNameTable_referenced_nameID_removed(varfont):
+    # The instance at the current default location uses nameID 17, which is
+    # legitimate while it is the default. When the default moves to a RIBBI
+    # style, nameIDs 16/17 are removed; the instance must not be left
+    # pointing at a missing record (issue #3833).
+    name = varfont["name"]
+    name.setName("Regular", 17, 3, 1, 0x409)
+    name.setName("Regular", 17, 1, 0, 0)
+    default_instance = next(
+        i
+        for i in varfont["fvar"].instances
+        if i.coordinates == {"wght": 400.0, "wdth": 100.0}
+    )
+    default_instance.subfamilyNameID = 17
+
+    instancer.names.updateNameTable(varfont, {"wght": 400})
+
+    assert name.getName(17, 3, 1, 0x409) is None
+    newNameID = default_instance.subfamilyNameID
+    assert newNameID > 255
+    # all platform variants of the original record are preserved
+    assert name.getName(newNameID, 3, 1, 0x409).toUnicode() == "Regular"
+    assert name.getName(newNameID, 1, 0, 0).toUnicode() == "Regular"
+    # no fvar instance is left with a dangling nameID
+    for instance in varfont["fvar"].instances:
+        assert name.getDebugName(instance.subfamilyNameID) is not None
+
+
+def test_updateNameTable_referenced_nameID_overwritten(varfont):
+    # Same setup, but the new default is a non-RIBBI style, so nameID 17 is
+    # overwritten with the new typographic subfamily name instead of being
+    # removed. The instance that used 17 for its own name must keep it.
+    name = varfont["name"]
+    name.setName("Regular", 17, 3, 1, 0x409)
+    default_instance = next(
+        i
+        for i in varfont["fvar"].instances
+        if i.coordinates == {"wght": 400.0, "wdth": 100.0}
+    )
+    default_instance.subfamilyNameID = 17
+
+    varfont = instancer.instantiateVariableFont(
+        varfont, {"wght": (100, 100, 900)}, updateFontNames=True
+    )
+    name = varfont["name"]
+    default_instance = next(
+        i
+        for i in varfont["fvar"].instances
+        if i.coordinates == {"wght": 400.0, "wdth": 100.0}
+    )
+
+    assert name.getName(17, 3, 1, 0x409).toUnicode() == "Thin"
+    newNameID = default_instance.subfamilyNameID
+    assert newNameID > 255
+    assert name.getName(newNameID, 3, 1, 0x409).toUnicode() == "Regular"
+
+
 def test_name_irrelevant_axes(varfont):
     # Cannot update name table if not on a named axis value location
     with pytest.raises(ValueError) as excinfo:
