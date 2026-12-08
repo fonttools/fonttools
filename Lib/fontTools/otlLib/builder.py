@@ -3313,6 +3313,12 @@ def _buildAxisRecords(axes, ttFont, windowsNames=True, macNames=True):
                 else:
                     axisValRec.Format = 1
             elif "nominalValue" in axisVal:
+                if "linkedValue" in axisVal:
+                    # Format 2 has no LinkedValue field (#2804)
+                    raise ValueError(
+                        "'linkedValue' cannot be combined with 'nominalValue'; "
+                        "use 'value' with 'linkedValue' for a Format 3 record"
+                    )
                 axisValRec.Format = 2
                 axisValRec.NominalValue = axisVal["nominalValue"]
                 axisValRec.RangeMinValue = axisVal.get(
