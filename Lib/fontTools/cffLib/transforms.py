@@ -168,6 +168,8 @@ class _DehintingT2Decompiler(T2WidthExtractor):
             self.has_hintmask = False
             # List of indices of calls to empty subroutines to remove.
             self.deletions = []
+            # Index of the vsindex operator, or the call that still executes it.
+            self.vsindex_at = None
 
         pass
 
@@ -175,6 +177,7 @@ class _DehintingT2Decompiler(T2WidthExtractor):
         self, css, localSubrs, globalSubrs, nominalWidthX, defaultWidthX, private=None
     ):
         self._css = css
+        self.dropped_vsindex = None
         T2WidthExtractor.__init__(
             self, localSubrs, globalSubrs, nominalWidthX, defaultWidthX
         )
@@ -189,7 +192,7 @@ class _DehintingT2Decompiler(T2WidthExtractor):
         hints = charString._hints
 
         if hints.has_hint or hints.has_hintmask:
-            self._css.add(charString)
+            self._css[charString] = None
 
         if hints.status != 2:
             # A CFF charstring ends with return or endchar, which are not
@@ -199,10 +202,6 @@ class _DehintingT2Decompiler(T2WidthExtractor):
                 end -= 1
             for i in range(hints.last_checked, end):
                 token = charString.program[i]
-                # A final vsindex can select regions for the caller's stem operands.
-                if token == "vsindex" and i + 1 == len(charString.program):
-                    hints.status = 1
-                    break
                 if self._ends_hint_operands(token):
                     hints.status = 2
                     break
@@ -210,13 +209,24 @@ class _DehintingT2Decompiler(T2WidthExtractor):
                     hints.status = 1  # There's *something* here
             hints.last_checked = len(charString.program)
 
+        if hints.vsindex_at is not None and (
+            hints.vsindex_at < hints.last_hint
+            or hints.vsindex_at + 1 in hints.deletions
+        ):
+            self.dropped_vsindex = self.vsIndex
+            hints.vsindex_at = None
+
         if old_hints:
             assert hints.__dict__ == old_hints.__dict__
 
     @staticmethod
     def _ends_hint_operands(token):
-        # A blend leaves values on the stack for the eventual stem or path operator.
-        return isinstance(token, str) and token != "blend"
+        # Variation operators can occur while preparing stem operands.
+        return isinstance(token, str) and token not in ("blend", "vsindex")
+
+    def op_vsindex(self, index):
+        T2WidthExtractor.op_vsindex(self, index)
+        self.callingStack[-1]._hints.vsindex_at = index - 1
 
     def op_callsubr(self, index):
         subr = self.localSubrs[self.operandStack[-1] + self.localBias]
@@ -282,6 +292,8 @@ class _DehintingT2Decompiler(T2WidthExtractor):
         cs = self.callingStack[-1]
         hints = cs._hints
         subr_hints = subr._hints
+        if subr_hints.vsindex_at is not None:
+            hints.vsindex_at = index - 1
 
         # Check from last_check, make sure we didn't have
         # any operators.
@@ -378,7 +390,8 @@ def remove_hints(cff, *, removeUnusedSubrs: bool = True):
         #    will act as an implicit vstemhm. As such, we track whether
         #    we have seen any non-hint operators so far and do the right
         #    thing, recursively... Good luck understanding that :(
-        css = set()
+        # Map each charstring to the vsindex to restore, if any.
+        css = {}
         for c in cs.values():
             c.decompile()
             subrs = getattr(c.private, "Subrs", [])
@@ -392,8 +405,12 @@ def remove_hints(cff, *, removeUnusedSubrs: bool = True):
             )
             decompiler.execute(c)
             c.width = decompiler.width
-        for charstring in css:
+            if decompiler.dropped_vsindex is not None:
+                css[c] = decompiler.dropped_vsindex
+        for charstring, vsindex in css.items():
             _cs_drop_hints(charstring)
+            if vsindex is not None:
+                charstring.program[:0] = [vsindex, "vsindex"]
         del css
 
         # Drop font-wide hinting values
