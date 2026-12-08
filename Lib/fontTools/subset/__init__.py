@@ -194,13 +194,11 @@ These options control how additional glyphs are added to the subset.
   a few bytes. [default]
 
 --recommended-glyphs
-  Add glyphs 0, 1, 2, and 3 to the subset, as recommended for
-  TrueType-flavored fonts: '.notdef', 'NULL' or '.null', 'CR', 'space'.
-  Some legacy software might require this, but no modern system does.
+  For TrueType-flavored fonts, keep glyph 0 and the Unicode mappings for
+  NUL (U+0000), carriage return (U+000D), and space (U+0020) when present.
 
 --no-recommended-glyphs
-  Do not add glyphs 0, 1, 2, and 3 to the subset, unless specified in
-  glyph set. [default]
+  Do not add these legacy glyphs and mappings to the subset. [default]
 
 --retain-all-variation-sequences
   Keep all Unicode variation sequences for requested Unicode base characters,
@@ -3209,13 +3207,13 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
             for varSelector, cmap in table.uvsDict.items():
                 if (
                     not s.options.retain_all_variation_sequences
-                    and varSelector not in s.unicodes_requested
+                    and varSelector not in s.unicodes_to_retain
                 ):
                     continue
                 matches = [
                     (u, g)
                     for u, g in cmap
-                    if u in s.unicodes_requested
+                    if u in s.unicodes_to_retain
                     and (varSelector, u) not in excluded_uvs
                 ]
                 # Glyph zero is a miss, so it must not suppress cmap fallback
@@ -3234,7 +3232,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
             )
         else:
             cmap = table.cmap
-            intersection = s.unicodes_requested.intersection(cmap.keys())
+            intersection = s.unicodes_to_retain.intersection(cmap.keys())
             intersection.difference_update(excluded_unicodes)
             if self.tableTag == "DMAP":
                 # Glyph zero is a miss, not a replacement for cmap fallback.
@@ -3256,6 +3254,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
 @_add_method(ttLib.getTableClass("cmap"))
 def closure_glyphs(self, s):
     _cmap_add_bidi_mirroring(s)
+    s.unicodes_to_retain = s.unicodes_requested
     matched_unicodes, _, _ = _cmap_closure_glyphs(self, s)
 
     # Calculate unicodes_missing
@@ -3264,6 +3263,11 @@ def closure_glyphs(self, s):
 
 def _closure_glyphs_cmap_and_dmap(font, s):
     _cmap_add_bidi_mirroring(s)
+
+    s.unicodes_to_retain = s.unicodes_requested
+    if s.options.recommended_glyphs and ("glyf" in font or "GLYF" in font):
+        # Missing recommendations are optional even in strict Unicode mode.
+        s.unicodes_to_retain = s.unicodes_requested.union((0x0000, 0x000D, 0x0020))
 
     dmap_unicodes = set()
     dmap_uvs = set()
@@ -3305,7 +3309,7 @@ def prune_pre_subset(self, font, options):
 
 @_add_method(ttLib.getTableClass("cmap"))
 def subset_glyphs(self, s):
-    s.glyphs = None  # We use s.glyphs_requested and s.unicodes_requested only
+    s.glyphs = None  # We use s.glyphs_requested and s.unicodes_to_retain only
     is_cmap = self.tableTag == "cmap"
     excluded_unicodes = getattr(s, "unicodes_dmaped", ()) if is_cmap else ()
     excluded_uvs = getattr(s, "uvs_dmaped", ()) if is_cmap else ()
@@ -3329,10 +3333,10 @@ def subset_glyphs(self, s):
                     (u, g)
                     for u, g in l
                     if g in s.glyphs_requested
-                    or (u in s.unicodes_requested and (v, u) not in excluded_uvs)
+                    or (u in s.unicodes_to_retain and (v, u) not in excluded_uvs)
                 ]
                 for v, l in t.uvsDict.items()
-                if s.options.retain_all_variation_sequences or v in s.unicodes_requested
+                if s.options.retain_all_variation_sequences or v in s.unicodes_to_retain
             }
             t.uvsDict = {v: l for v, l in t.uvsDict.items() if l}
         elif t.isUnicode():
@@ -3342,7 +3346,7 @@ def subset_glyphs(self, s):
                 if (is_cmap or g != s.orig_glyph_order[0])
                 and (
                     g in s.glyphs_requested
-                    or (u in s.unicodes_requested and u not in excluded_unicodes)
+                    or (u in s.unicodes_to_retain and u not in excluded_unicodes)
                 )
             }
             # Collect format 12 tables that hold only basic multilingual plane
@@ -3663,7 +3667,7 @@ class Options(object):
         self.retain_all_variation_sequences = False
         self.notdef_glyph = True  # gid0 for TrueType / .notdef for CFF
         self.notdef_outline = False  # No need for notdef to have an outline really
-        self.recommended_glyphs = False  # gid1, gid2, gid3 for TrueType
+        self.recommended_glyphs = False
         self.recalc_bounds = False  # Recalculate font bounding boxes
         self.recalc_timestamp = False  # Recalculate font modified timestamp
         self.prune_unicode_ranges = True  # Clear unused 'ulUnicodeRange' bits
@@ -3862,18 +3866,13 @@ class Subsetter(object):
                 raise self.MissingUnicodesSubsettingError(missing)
             del missing
 
-        if self.options.notdef_glyph:
-            if "glyf" in font or "GLYF" in font:
+        if "glyf" in font or "GLYF" in font:
+            if self.options.notdef_glyph or self.options.recommended_glyphs:
                 self.glyphs.add(font.getGlyphName(0))
                 log.info("Added gid0 to subset")
-            else:
-                self.glyphs.add(".notdef")
-                log.info("Added .notdef to subset")
-        if self.options.recommended_glyphs:
-            if "glyf" in font or "GLYF" in font:
-                for i in range(min(4, len(font.getGlyphOrder()))):
-                    self.glyphs.add(font.getGlyphName(i))
-                log.info("Added first four glyphs to subset")
+        elif self.options.notdef_glyph:
+            self.glyphs.add(".notdef")
+            log.info("Added .notdef to subset")
 
         self.glyphs_wo_math_closure = frozenset(self.glyphs)
         if "MATH" in font:
