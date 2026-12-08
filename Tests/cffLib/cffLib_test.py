@@ -482,6 +482,21 @@ def test_remove_unused_subroutines_sparse_indices(local):
         # The subroutine ends with an operand of the caller's operator.
         ([[10, 20, "hstem", 258]], [], ["hmoveto", 84, 585, 217, 71, "hlineto"]),
         (
+            [[5, 1, -1, 1, "blend", 30]],
+            [10, 20, "hstemhm"],
+            ["hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[5, 1, -1, 1, "blend"]],
+            [10, 20, "hstemhm"],
+            [30, 2, -1, 1, "blend", "hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[20, "hstem"]],
+            [10, 3, -2, 1, "blend"],
+            [258, "hmoveto", 84, "hlineto"],
+        ),
+        (
             [[5, 1, -1, 1, "blend"]],
             [10, 20, "hstemhm"],
             [30, "hintmask", b"\xc0", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
@@ -495,26 +510,60 @@ def test_remove_unused_subroutines_sparse_indices(local):
         (
             [[1, "vsindex"]],
             [10, 20, "hstemhm"],
-            [5, 30, "hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+            [
+                5,
+                30,
+                "hintmask",
+                b"\xc0",
+                258,
+                -30,
+                1,
+                "blend",
+                "hmoveto",
+                84,
+                "hlineto",
+            ],
         ),
         (
             [[10, 20, "hstem"]],
             [1, "vsindex"],
             [258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
         ),
+        (
+            [[1, "vsindex", 10, 20, "hstem", 258]],
+            [],
+            [-30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[1, "vsindex", 5, 30]],
+            [10, 20, "hstemhm"],
+            ["hintmask", b"\xc0", 258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[1, "vsindex"]],
+            [10, 20, "hstem"],
+            [258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
     ],
     ids=[
         "operator",
         "operand",
+        "blend-with-trailing-operand",
+        "blend-in-caller-before-mask",
+        "blend-in-caller-before-stem-call",
         "blend-before-mask",
         "blend-before-stem-call",
         "blend-after-move",
         "vsindex-before-mask",
         "vsindex-before-stem-call",
+        "vsindex-in-trimmed-subroutine",
+        "vsindex-with-trailing-operands",
+        "vsindex-in-retained-call",
     ],
 )
 def test_remove_hints_cff2_subroutine_last_token(subrs, head, tail):
     from fontTools.cffLib import SubrsIndex
+    from fontTools.cffLib.transforms import desubroutinizeCharString
     from fontTools.misc.psCharStrings import T2CharString
 
     font = TTFont()
@@ -541,6 +590,11 @@ def test_remove_hints_cff2_subroutine_last_token(subrs, head, tail):
 
     result = reload(font)
     assert [_drawGlyphs(result, {"wght": w}) for w in (200, 900)] == expected
+
+    # A duplicate vsindex can leave the outlines unchanged but is invalid CFF2.
+    charstring = result["CFF2"].cff[0].CharStrings["A"]
+    desubroutinizeCharString(charstring)
+    assert charstring.program.count("vsindex") <= 1
 
 
 def _convertAndReload(font):
