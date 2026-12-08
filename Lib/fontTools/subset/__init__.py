@@ -1565,7 +1565,7 @@ def closure_glyphs(self, s, cur_glyphs=None):
     key = id(self)
     doneLookups = s._doneLookups
     count, covered = doneLookups.get(key, (0, None))
-    if count != len(s.glyphs):
+    if count != len(s.glyphs) or covered is None:
         count, covered = doneLookups[key] = (len(s.glyphs), set())
     if cur_glyphs.issubset(covered):
         return
@@ -3991,6 +3991,12 @@ class Subsetter(object):
         self.glyphs_ebdted = frozenset(self.glyphs)
 
         self.glyphs_retained = frozenset(self.glyphs)
+
+        if not self.glyphs_retained:
+            raise self.SubsettingError(
+                "The current font does not contain any of the requested "
+                "characters or glyphs."
+            )
 
         order = font.getReverseGlyphMap()
         self.reverseOrigGlyphMap = {g: order[g] for g in self.glyphs_retained}

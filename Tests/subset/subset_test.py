@@ -199,6 +199,20 @@ class SubsetTest:
             ["glyf", "hmtx"],
         )
 
+    def test_subset_no_requested_glyphs_in_font(self):
+        # The font only contains a glyph for U+002B; asking for text it
+        # does not contain (with .notdef dropped) used to crash with
+        # "TypeError: 'NoneType' object is not iterable" (#3087).
+        fontpath = self.compile_font(
+            self.getpath("TestContextSubstFormat3.ttx"), ".ttf"
+        )
+        font = TTFont(fontpath)
+        options = subset.Options(notdef_glyph=False, layout_features="*")
+        subsetter = subset.Subsetter(options=options)
+        subsetter.populate(text="abc")
+        with pytest.raises(subset.Subsetter.SubsettingError):
+            subsetter.subset(font)
+
     def test_subset_ankr(self):
         fontpath = self.compile_font(self.getpath("TestANKR.ttx"), ".ttf")
         subsetpath = self.temp_path(".ttf")
