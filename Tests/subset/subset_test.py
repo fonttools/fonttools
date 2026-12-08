@@ -7,7 +7,7 @@ from fontTools import subset
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.boundsPen import BoundsPen
-from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib import TTFont, getTableClass, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables import otTables as ot
@@ -3775,6 +3775,24 @@ def test_preserve_name_ids_when_used_elsewhere():
     visitor.TABLES = ("STAT", "fvar")
     visitor.visit(font)
     assert all(id >= 256 or id == 5 for id in visitor.seen)
+
+
+def test_dropped_layout_tables_are_not_decompiled(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("dropped table was decompiled")
+
+    for tag in ("GSUB", "GPOS"):
+        monkeypatch.setattr(getTableClass(tag), "decompile", fail)
+
+    font = TTFont(pathlib.Path(__file__).parent / "data" / "Lobster.subset.otf")
+    options = subset.Options()
+    options.drop_tables += ["GSUB", "GPOS"]
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(text="ABC")
+    subsetter.subset(font)
+
+    assert "GSUB" not in font
+    assert "GPOS" not in font
 
 
 if __name__ == "__main__":

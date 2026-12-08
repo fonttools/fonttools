@@ -486,9 +486,11 @@ def _has_extended_layout_formats(table):
 
 
 @contextmanager
-def _compact_layout_tables(font, *, restore=True):
+def _compact_layout_tables(font, *, restore=True, skip=()):
     # Use compact in-memory layouts for algorithms that dispatch on them.
     # No compact serialization occurs here: glyph IDs and counts stay intact.
+    # Tables in 'skip' are left untouched, so a caller that is about to drop
+    # them does not pay for decompiling them.
     restore_actions = []
     try:
         for tag, version, lower, upper in (
@@ -496,7 +498,7 @@ def _compact_layout_tables(font, *, restore=True):
             ("GSUB", 0x00010002, _lower_layout_header, _upper_layout_header),
             ("GPOS", 0x00010002, _lower_layout_header, _upper_layout_header),
         ):
-            if tag not in font:
+            if tag not in font or tag in skip:
                 continue
             table = font[tag]
             if table.table.Version >= version:
