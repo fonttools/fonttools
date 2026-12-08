@@ -284,6 +284,28 @@ class CffLibTest(DataFilesHandler):
 
         self.assertEqual(TTFont(data)["CFF "].cff.fontNames, ["Caf\u00e9Sans"])
 
+    def test_remove_hints_CFF_subroutine_return(self):
+        # The return ending a CFF subroutine is not content, so a subroutine of
+        # only hints is empty after dehinting and its call is dropped.
+        from fontTools.misc.psCharStrings import T2CharString
+
+        font = TTFont(recalcBBoxes=False, recalcTimestamp=False)
+        font.importXML(self.getpath("TestOTF.ttx"))
+        cff = font["CFF "].cff
+        subrs = cff[0].Private.Subrs
+        subrs.append(T2CharString(program=[10, 20, "hstem", "return"]))
+        charstring = cff[0].CharStrings["period"]
+        program = charstring.program
+        # The width, then the call that supplies the stem operands.
+        charstring.setProgram(program[:1] + [-106, "callsubr"] + program[1:])
+        expected = _drawGlyphs(font)
+
+        cff.remove_hints()
+
+        assert charstring.program == program
+        assert len(subrs) == 1
+        assert _drawGlyphs(font) == expected
+
 
 class CFFToCFF2Test(DataFilesHandler):
     def test_conversion_without_glyph_names_in_post(self):
@@ -407,10 +429,10 @@ def _makeCFF2Font(glyphOrder, fdSelect=None):
     return TTFont(buf, recalcBBoxes=False)
 
 
-def _drawGlyphs(font):
+def _drawGlyphs(font, location=None):
     from fontTools.pens.recordingPen import RecordingPen
 
-    glyphSet = font.getGlyphSet()
+    glyphSet = font.getGlyphSet(location=location)
     result = []
     for glyphName in font.getGlyphOrder():
         pen = RecordingPen()
@@ -450,6 +472,75 @@ def test_remove_unused_subroutines_sparse_indices(local):
     assert [subr.program for subr in subrs] == [[2, 0, "rlineto"], [9, 0, "rlineto"]]
     assert charstring.program == [0, 0, "rmoveto", -106, operator, -107, operator]
     assert _drawGlyphs(font) == expected
+
+
+@pytest.mark.parametrize(
+    "subrs, head, tail",
+    [
+        # The subroutine is the path operator, its operands are in the caller.
+        ([["hlineto"]], [10, 20, "hstem", 258, "hmoveto", 84, 585, 217, 71], []),
+        # The subroutine ends with an operand of the caller's operator.
+        ([[10, 20, "hstem", 258]], [], ["hmoveto", 84, 585, 217, 71, "hlineto"]),
+        (
+            [[5, 1, -1, 1, "blend"]],
+            [10, 20, "hstemhm"],
+            [30, "hintmask", b"\xc0", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
+        ),
+        (
+            [[10, 3, -2, 1, "blend"], [20, "hstem"]],
+            [],
+            [-106, "callsubr", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
+        ),
+        ([["blend"]], [10, 20, "hstem", 258, "hmoveto", 84, 3, 7, 1], ["hlineto"]),
+        (
+            [[1, "vsindex"]],
+            [10, 20, "hstemhm"],
+            [5, 30, "hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[10, 20, "hstem"]],
+            [1, "vsindex"],
+            [258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+    ],
+    ids=[
+        "operator",
+        "operand",
+        "blend-before-mask",
+        "blend-before-stem-call",
+        "blend-after-move",
+        "vsindex-before-mask",
+        "vsindex-before-stem-call",
+    ],
+)
+def test_remove_hints_cff2_subroutine_last_token(subrs, head, tail):
+    from fontTools.cffLib import SubrsIndex
+    from fontTools.misc.psCharStrings import T2CharString
+
+    font = TTFont()
+    font.importXML(
+        os.path.join(os.path.dirname(__file__), "data", "TestCFF2Widths.ttx")
+    )
+    top = font["CFF2"].cff[0]
+    private = top.FDArray[0].Private
+    private.Subrs = SubrsIndex()
+    for subr in subrs:
+        private.Subrs.append(T2CharString(program=subr))
+    top.CharStrings["A"].setProgram(head + [-107, "callsubr"] + tail)
+
+    def reload(font):
+        buf = BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        return TTFont(buf)
+
+    font = reload(font)
+    expected = [_drawGlyphs(font, {"wght": w}) for w in (200, 900)]
+
+    font["CFF2"].cff.remove_hints()
+
+    result = reload(font)
+    assert [_drawGlyphs(result, {"wght": w}) for w in (200, 900)] == expected
 
 
 def _convertAndReload(font):
