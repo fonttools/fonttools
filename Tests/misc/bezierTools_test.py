@@ -200,6 +200,16 @@ def test_solveCubic():
     assert solveCubic(1, -1.5, 0.7496, -0.1248) == [0.48, 0.5, 0.52]
 
 
+def test_curveLineIntersections_single_crossing_not_duplicated():
+    # this curve crosses y=0 only once, at x=110; a fixed cutoff in
+    # solveCubic used to clamp the acos argument and add a spurious
+    # double crossing near x=124.88
+    curve = [(0, -6017), (80, 6059), (160, -6057), (240, 6019)]
+    hits = curveLineIntersections(curve, [(0, 0), (240, 0)])
+    assert len(hits) == 1
+    assert hits[0].pt[0] == pytest.approx(110.0, abs=0.01)
+
+
 _segmentPointAtT_testData = [
     ([(0, 10), (200, 100)], 0.0, (0, 10)),
     ([(0, 10), (200, 100)], 0.5, (100, 55)),

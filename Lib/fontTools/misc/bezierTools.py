@@ -912,8 +912,10 @@ def solveCubic(a, b, c, d):
     if R2 == 0.0 and Q3 == 0.0:
         x = round(-a1 / 3.0, epsilonDigits)
         return [x, x, x]
-    elif Q3 > 0 and R2_Q3 <= epsilon * 0.5:
-        # The epsilon * .5 above ensures that Q3 is not zero.
+    elif Q3 > 0 and R2_Q3 <= epsilon * max(R2, Q3):
+        # The Q3 > 0 check above ensures that Q3 is not zero. The tolerance
+        # scales with R2 and Q3: a fixed cutoff misreads a small positive
+        # R2_Q3 as a double root when R2 and Q3 are themselves small.
         theta = acos(max(min(R / sqrt(Q3), 1.0), -1.0))
         rQ2 = -2.0 * sqrt(Q)
         a1_3 = a1 / 3.0
