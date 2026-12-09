@@ -442,7 +442,14 @@ def parseOptions(args):
 
 def process(jobs, options):
     for action, input, output in jobs:
-        action(input, output, options)
+        try:
+            action(input, output, options)
+        except Exception:
+            # Do not leave an empty or partial output file behind when a
+            # conversion fails; see https://github.com/fonttools/fonttools/issues/972
+            if output != "-" and os.path.isfile(output):
+                os.remove(output)
+            raise
 
 
 def main(args=None):
