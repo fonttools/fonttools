@@ -967,6 +967,42 @@ class BuilderTest(unittest.TestCase):
         font = self.build('table OS/2 { Vendor "AB"; } OS/2;')
         self.assertEqual(font["OS/2"].achVendID, "AB  ")
 
+    def test_OS2_optical_point_size_twips(self):
+        font = self.build("table OS/2 { LowerOpSize 120; UpperOpSize 240; } OS/2;")
+        os2 = font["OS/2"]
+        self.assertEqual(os2.version, 5)
+        self.assertEqual(os2.usLowerOpticalPointSize, 6.0)
+        self.assertEqual(os2.usUpperOpticalPointSize, 12.0)
+
+        data = os2.compile(font)
+        self.assertEqual(int.from_bytes(data[-4:-2], "big"), 120)
+        self.assertEqual(int.from_bytes(data[-2:], "big"), 240)
+
+        os2.decompile(data, font)
+        self.assertEqual(os2.usLowerOpticalPointSize, 6.0)
+        self.assertEqual(os2.usUpperOpticalPointSize, 12.0)
+
+    def test_OS2_optical_point_size_fractional(self):
+        font = self.build("table OS/2 { LowerOpSize 125; UpperOpSize 255; } OS/2;")
+        os2 = font["OS/2"]
+        self.assertEqual(os2.usLowerOpticalPointSize, 6.25)
+        self.assertEqual(os2.usUpperOpticalPointSize, 12.75)
+
+        data = os2.compile(font)
+        self.assertEqual(int.from_bytes(data[-4:-2], "big"), 125)
+        self.assertEqual(int.from_bytes(data[-2:], "big"), 255)
+
+    def test_OS2_optical_point_size_partial(self):
+        font_lower = self.build("table OS/2 { LowerOpSize 160; } OS/2;")
+        self.assertEqual(font_lower["OS/2"].version, 5)
+        self.assertEqual(font_lower["OS/2"].usLowerOpticalPointSize, 8.0)
+        self.assertEqual(font_lower["OS/2"].usUpperOpticalPointSize, 0)
+
+        font_upper = self.build("table OS/2 { UpperOpSize 320; } OS/2;")
+        self.assertEqual(font_upper["OS/2"].version, 5)
+        self.assertEqual(font_upper["OS/2"].usLowerOpticalPointSize, 0)
+        self.assertEqual(font_upper["OS/2"].usUpperOpticalPointSize, 16.0)
+
     def test_STAT_design_axis_name(self):
         self.assertRaisesRegex(
             FeatureLibError,
