@@ -168,6 +168,15 @@ def test_addFeatureVariations(varfont):
     assert ftsr.Feature.LookupListIndex == [0]
 
 
+def test_addFeatureVariations_empty_substitution(varfont):
+    # #1893: a rule with nothing to substitute used to build an empty lookup
+    with pytest.raises(
+        varLib.VarLibValidationError, match="at least one substitution"
+    ):
+        addFeatureVariations(varfont, [([{"wght": (0.5, 1.0)}], {})])
+    assert "GSUB" not in varfont
+
+
 def _substitution_features(gsub, rec_index):
     fea_tags = [feature.FeatureTag for feature in gsub.FeatureList.FeatureRecord]
     fea_indices = [
