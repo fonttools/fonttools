@@ -184,7 +184,15 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 if not any_points_differ:
                     dataList = [data[0] for data in dataList]
             else:
-                values = [pd.rawDict[key] for pd in pds]
+                try:
+                    values = [pd.rawDict[key] for pd in pds]
+                except KeyError:
+                    print(
+                        "Warning: {key} in default font Private dict is "
+                        "missing from another font, and was "
+                        "discarded.".format(key=key)
+                    )
+                    continue
                 if not allEqual(values):
                     dataList = sub_model.getDeltas(values)
                 else:
