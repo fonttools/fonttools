@@ -114,17 +114,6 @@
     </cmap_format_4>
   </cmap>
 
-  <prep>
-    <assembly>
-      PUSHW[ ]	/* 1 value pushed */
-      511
-      SCANCTRL[ ]	/* ScanConversionControl */
-      PUSHB[ ]	/* 1 value pushed */
-      4
-      SCANTYPE[ ]	/* ScanType */
-    </assembly>
-  </prep>
-
   <loca>
     <!-- The 'loca' table will be calculated by the compiler -->
   </loca>
