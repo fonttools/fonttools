@@ -638,6 +638,18 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(s1.filename, "../family.fea")
         self.assertEqual(s1.asFea(), "include(../family.fea);")
 
+    def test_include_statement_inside_block(self):
+        doc = self.parse(
+            "feature test { include(foo/bar/test.fea); } test;"
+            "lookup L { include(foo/bar/lookup.fea); } L;",
+            followIncludes=False,
+        )
+        for block, filename in zip(doc.statements, ("foo/bar/test.fea", "foo/bar/lookup.fea")):
+            (s,) = block.statements
+            self.assertEqual(type(s), ast.IncludeStatement)
+            self.assertEqual(s.filename, filename)
+            self.assertEqual(s.asFea(), "include(%s);" % filename)
+
     def test_language(self):
         doc = self.parse("feature test {language DEU;} test;")
         s = doc.statements[0].statements[0]
