@@ -1298,6 +1298,24 @@ class SubsetTest:
         subsetfont = TTFont(subsetpath)
         self.expect_ttx(subsetfont, self.getpath("CmapSubsetTest.subset.ttx"), ["cmap"])
 
+    def test_cmap_format12_to_format4(self):
+        # A format 12 subtable holding only BMP codepoints is converted
+        # to format 4 when there is no format 4 subtable already (#243).
+        fontpath = self.compile_font(self.getpath("CmapSubsetTest.ttx"), ".ttf")
+        font = TTFont(fontpath)
+        font["cmap"].tables = [t for t in font["cmap"].tables if t.format == 12]
+        font["cmap"].numSubTables = len(font["cmap"].tables)
+        fontpath = self.temp_path(".ttf")
+        font.save(fontpath)
+        subsetpath = self.temp_path(".ttf")
+        subset.main([fontpath, "--glyphs=a", "--output-file=%s" % subsetpath])
+        subsetfont = TTFont(subsetpath)
+        tables = [
+            (t.format, t.platformID, t.platEncID) for t in subsetfont["cmap"].tables
+        ]
+        assert tables == [(4, 0, 3), (4, 3, 1)]
+        assert subsetfont.getBestCmap() == {0x61: "a"}
+
     def test_cmap_format14(self):
         fontpath = self.compile_font(self.getpath("cmap14_font1.ttx"), ".otf")
         subsetpath = self.temp_path(".otf")
