@@ -23,9 +23,7 @@ def test_merge_PrivateDicts_missing_scalar_key():
     model = VariationModel([{}, {"wght": 1.0}], axisOrder=["wght"])
     default = _TopDict({"BlueScale": 0.05, "BlueValues": [-10, 0, 500, 510]})
     region = _TopDict({"BlueValues": [-12, 0, 505, 515]})
-    merge_PrivateDicts(
-        [default, region], {0: (model, None)}, model, {0: {0: 0}}
-    )
+    merge_PrivateDicts([default, region], {0: (model, None)}, model, {0: {0: 0}})
     private = default.FDArray[0].Private.rawDict
     assert private["BlueScale"] == 0.05
     assert private["BlueValues"] != [-10, 0, 500, 510]  # still blended
