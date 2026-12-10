@@ -607,7 +607,7 @@ def _convertAndReload(font):
     return TTFont(buf)
 
 
-class CFF2ToCFFTest(unittest.TestCase):
+class CFF2ToCFFTest(DataFilesHandler):
     def test_single_fontdict_converts_to_name_keyed(self):
         glyphOrder = [".notdef", "A", "B"]
         font = _makeCFF2Font(glyphOrder)
@@ -652,6 +652,65 @@ class CFF2ToCFFTest(unittest.TestCase):
         self.assertEqual(len(topDict.FDArray), 2)
         self.assertEqual(topDict.FDSelect.gidArray, [0, 1, 1])
         self.assertEqual(_drawGlyphs(font), expected)
+
+    def _make_fdselect_font(self, fmt, fdIndex=1):
+        font = TTFont(recalcBBoxes=False)
+        font.importXML(self.getpath("TestFDSelect4.ttx"))
+        topDict = font["CFF2"].cff[0]
+        topDict.FDSelect.format = fmt
+        # Keep both Private DICTs nonempty when compiled.
+        for fd in topDict.FDArray:
+            fd.Private.BlueValues = [-10, 0]
+        if fdIndex > 1:
+            for _ in range(255):
+                topDict.FDArray.append(copy.deepcopy(topDict.FDArray[1]))
+            topDict.CharStrings["a"].fdSelectIndex = fdIndex
+
+        buf = BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        return TTFont(buf, recalcBBoxes=False)
+
+    def test_FDSelect_formats(self):
+        for fmt in (3, 4):
+            with self.subTest(fmt=fmt):
+                font = self._make_fdselect_font(fmt)
+                source = font["CFF2"].cff[0].FDSelect
+                self.assertEqual(source.format, fmt)
+                self.assertEqual(source.gidArray, [0, 0, 1])
+
+                result = _convertAndReload(font)["CFF "].cff[0].FDSelect
+                self.assertEqual(result.gidArray, [0, 0, 1])
+                if fmt == 3:
+                    self.assertEqual(result.format, 3)
+                else:
+                    self.assertIn(result.format, (0, 3))
+
+    def test_FDSelect_with_VARC_only_glyph(self):
+        font = TTFont(self.getpath("varc-short-cff2.otf"), recalcBBoxes=False)
+        font["CFF2"].cff[0].FDSelect.format = 4
+        with self.assertRaisesRegex(ValueError, "CharString for every glyph"):
+            _convertAndReload(font)
+        self.assertEqual(font["CFF2"].cff.major, 2)
+
+    def test_FDSelect_large_FDArray(self):
+        font = self._make_fdselect_font(4, 255)
+        topDict = _convertAndReload(font)["CFF "].cff[0]
+        self.assertEqual(len(topDict.FDArray), 257)
+        self.assertEqual(topDict.FDSelect.gidArray, [0, 0, 255])
+        self.assertIn(topDict.FDSelect.format, (0, 3))
+
+    def test_FDSelect_index_above_255(self):
+        from fontTools.cffLib.CFF2ToCFF import convertCFF2ToCFF
+
+        font = self._make_fdselect_font(4, 256)
+        with self.assertRaisesRegex(ValueError, "FDSelect indices greater than 255"):
+            convertCFF2ToCFF(font)
+
+        cff = font["CFF2"].cff
+        self.assertEqual(cff.major, 2)
+        self.assertEqual(cff[0].FDSelect.format, 4)
+        self.assertEqual(cff[0].FDSelect.gidArray, [0, 0, 256])
 
 
 if __name__ == "__main__":
