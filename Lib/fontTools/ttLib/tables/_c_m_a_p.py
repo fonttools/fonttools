@@ -951,11 +951,26 @@ class cmap_format_4(CmapSubtable):
         data = (
             self.data
         )  # decompileHeader assigns the data after the header to self.data
+        if len(data) < 8:
+            raise TTLibError(
+                "cmap format 4 subtable is truncated: %d bytes" % len(data)
+            )
         segCountX2, searchRange, entrySelector, rangeShift = struct.unpack(
             ">4H", data[:8]
         )
         data = data[8:]
         segCount = segCountX2 // 2
+
+        # The four segment arrays (endCode, startCode, idDelta and
+        # idRangeOffset, plus the reservedPad) must all be present; a
+        # truncated subtable used to raise a bare IndexError when the
+        # shorter arrays were indexed below (#3579).
+        if len(data) < 2 * (4 * segCount + 1):
+            raise TTLibError(
+                "cmap format 4 subtable is truncated: segCount %d needs "
+                "%d bytes of segment arrays, only %d present"
+                % (segCount, 2 * (4 * segCount + 1), len(data))
+            )
 
         allCodes = array.array("H")
         allCodes.frombytes(data)
