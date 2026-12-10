@@ -194,8 +194,20 @@ def test_solveCubic():
     assert solveCubic(-10.0, -9.0, 48.0, -29.0) == [-2.9, 1.0, 1.0]
     assert solveCubic(-9.875, -9.0, 47.625, -28.75) == [-2.911392, 1.0, 1.0]
     assert solveCubic(1.0, -4.5, 6.75, -3.375) == [1.5, 1.5, 1.5]
-    assert solveCubic(-12.0, 18.0, -9.0, 1.50023651123) == [0.5, 0.5, 0.5]
-    assert solveCubic(9.0, 0.0, 0.0, -7.62939453125e-05) == [-0.0, -0.0, -0.0]
+    assert solveCubic(-12.0, 18.0, -9.0, 1.50023651123) == [0.527012]
+    assert solveCubic(9.0, 0.0, 0.0, -7.62939453125e-05) == [0.02039]
+    # three distinct roots close together must not be merged into one
+    assert solveCubic(1, -1.5, 0.7496, -0.1248) == [0.48, 0.5, 0.52]
+
+
+def test_curveLineIntersections_single_crossing_not_duplicated():
+    # this curve crosses y=0 only once, at x=110; a fixed cutoff in
+    # solveCubic used to clamp the acos argument and add a spurious
+    # double crossing near x=124.88
+    curve = [(0, -6017), (80, 6059), (160, -6057), (240, 6019)]
+    hits = curveLineIntersections(curve, [(0, 0), (240, 0)])
+    assert len(hits) == 1
+    assert hits[0].pt[0] == pytest.approx(110.0, abs=0.01)
 
 
 _segmentPointAtT_testData = [
