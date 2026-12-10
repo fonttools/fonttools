@@ -657,6 +657,62 @@ class GlyphTest:
             ]
         )
 
+    def test_draw_components_with_point_matching(self):
+        # components using point matching have no x/y offsets (#1832);
+        # draw and drawPoints convert them to the equivalent offsets
+        glyphSet = {}
+        pen = TTGlyphPen(glyphSet)
+        pen.moveTo((0, 0))
+        pen.lineTo((100, 0))
+        pen.lineTo((100, 100))
+        pen.lineTo((0, 100))
+        pen.closePath()
+        glyphSet["a"] = pen.glyph()
+
+        pen = TTGlyphPen(glyphSet)
+        pen.addComponent("a", (1, 0, 0, 1, 0, 0))
+        glyphSet["f"] = f = pen.glyph()
+
+        comp1 = GlyphComponent()
+        comp1.glyphName = "a"
+        comp1.firstPt = 2
+        comp1.secondPt = 0
+        comp1.flags = 0
+        f.components.append(comp1)
+
+        comp2 = GlyphComponent()
+        comp2.glyphName = "a"
+        comp2.firstPt = 6
+        comp2.secondPt = 0
+        comp2.transform = [[0.707107, 0.707107], [-0.707107, 0.707107]]
+        comp2.flags = WE_HAVE_A_TWO_BY_TWO
+        f.components.append(comp2)
+
+        expected = [
+            ("a", (1, 0, 0, 1, 0, 0)),
+            ("a", (1, 0, 0, 1, 100, 100)),
+            ("a", (0.707107, 0.707107, -0.707107, 0.707107, 200, 200)),
+        ]
+
+        pen = RecordingPen()
+        f.draw(pen, glyphSet)
+        assert [v[1] for v in pen.value] == expected
+
+        pen = RecordingPointPen()
+        f.drawPoints(pen, glyphSet)
+        assert [v[1] for v in pen.value] == expected
+
+        # the converted transforms reproduce the flattened coordinates
+        coords = f.getCoordinates(glyphSet)[0]
+        baseCoords = glyphSet["a"].getCoordinates(glyphSet)[0]
+        for i, (_, transform) in enumerate(expected):
+            transformed = GlyphCoordinates(baseCoords)
+            transformed.transform((transform[:2], transform[2:4]))
+            transformed.translate(transform[4:])
+            assert list(sum(transformed, ())) == pytest.approx(
+                list(sum(coords[i * 4 : (i + 1) * 4], ()))
+            )
+
     def test_get_components_nested(self):
         # check that getCoordinates will correctly round with nested
         glyphSet = {}
