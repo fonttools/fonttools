@@ -1184,6 +1184,22 @@ def test_with_with_path_object(tmpdir):
     assert dest.exists()
 
 
+def test_descriptor_paths_accept_path_objects():
+    from pathlib import PureWindowsPath
+
+    source = SourceDescriptor()
+    source.filename = Path("masters") / "Source1.ufo"
+    assert source.filename == "masters/Source1.ufo"
+    source.path = PureWindowsPath("C:\\fonts\\masters\\Source1.ufo")
+    assert source.path == "C:/fonts/masters/Source1.ufo"
+
+    instance = InstanceDescriptor()
+    instance.filename = Path("..") / "instances" / "Instance1.ufo"
+    assert instance.filename == "../instances/Instance1.ufo"
+
+    assert posix(Path("a") / "b.ufo") == "a/b.ufo"
+
+
 def test_findDefault_axis_mapping():
     designspace_string = """\
 <?xml version='1.0' encoding='UTF-8'?>
