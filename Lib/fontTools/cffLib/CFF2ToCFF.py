@@ -33,6 +33,19 @@ def _convertCFF2ToCFF(cff, otFont):
     This assumes a decompiled CFF2 table. (i.e. that the object has been
     filled via :meth:`decompile` and e.g. not loaded from XML.)"""
 
+    topDict = cff.topDictIndex[0]
+    fdSelect = getattr(topDict, "FDSelect", None)
+    if fdSelect is not None and max(fdSelect.gidArray, default=0) > 255:
+        raise ValueError(
+            "Cannot convert CFF2 to CFF with FDSelect indices greater than 255."
+        )
+
+    glyphCount = len(otFont.getGlyphOrder())
+    if glyphCount > 0xFFFF:
+        raise ValueError("CFF cannot contain more than 65535 glyphs.")
+    if len(topDict.CharStrings) != glyphCount:
+        raise ValueError("CFF requires a CharString for every glyph.")
+
     cff.major = 1
 
     topDictData = TopDictIndex(None)
@@ -44,7 +57,6 @@ def _convertCFF2ToCFF(cff, otFont):
         item.cff2GetGlyphOrder = None
         topDictData.append(item)
     cff.topDictIndex = topDictData
-    topDict = topDictData[0]
 
     if hasattr(topDict, "VarStore"):
         raise ValueError("Variable CFF2 font cannot be converted to CFF format.")
@@ -60,10 +72,13 @@ def _convertCFF2ToCFF(cff, otFont):
     charStrings = topDict.CharStrings
 
     fdArray = topDict.FDArray
-    if not hasattr(topDict, "FDSelect"):
+    if fdSelect is None:
         # FDSelect is optional in CFF2, but required in CFF.
         fdSelect = topDict.FDSelect = FDSelect()
         fdSelect.gidArray = [0] * len(charStrings.charStrings)
+    elif fdSelect.format == 4:
+        # Let the compiler choose between CFF formats 0 and 3.
+        fdSelect.format = None
 
     defaults = buildDefaults(privateDictOperators)
     order = buildOrder(privateDictOperators)
