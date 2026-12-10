@@ -1,7 +1,8 @@
 """Change the units-per-EM of a font.
 
 AAT and Graphite tables are not supported. CFF/CFF2 fonts
-are de-subroutinized."""
+are de-subroutinized. TrueType hinting is removed, as hinting programs
+cannot be rescaled."""
 
 from fontTools.ttLib.ttVisitor import TTVisitor
 import fontTools.ttLib as ttLib
@@ -10,6 +11,7 @@ import fontTools.ttLib.tables.otTables as otTables
 from fontTools.cffLib import VarStoreData
 import fontTools.cffLib.specializer as cffSpecializer
 from fontTools.varLib import builder  # for VarData.calculateNumShorts
+from fontTools.varLib import removeTTHinting
 from fontTools.misc.fixedTools import otRound
 from fontTools.varLib.multiVarStore import OnlineMultiVarStoreBuilder
 from fontTools.misc.vector import Vector
@@ -424,11 +426,37 @@ def visit(visitor, paint):
     return False
 
 
+_HINT_TABLES = ("cvar", "cvt ", "fpgm", "prep")
+
+
+def _hasTTHinting(font):
+    if any(tag in font for tag in _HINT_TABLES):
+        return True
+    for tag in ("maxp", "MAXP"):
+        maxp = font.get(tag)
+        if maxp is not None and getattr(maxp, "maxSizeOfInstructions", 0):
+            return True
+    for tag in ("glyf", "GLYF"):
+        glyf = font.get(tag)
+        if glyf is not None:
+            return any(
+                getattr(glyph, "program", None) and glyph.program.getBytecode()
+                for glyph in glyf.glyphs.values()
+            )
+    return False
+
+
 def scale_upem(font, new_upem):
     """Change the units-per-EM of font to the new value."""
     upem = font["head"].unitsPerEm
+    if new_upem == upem:
+        return
     visitor = ScalerVisitor(new_upem / upem)
     visitor.visit(font)
+    # Hinting programs are written in font units and cannot be rescaled, so they
+    # are dropped instead of being left to describe the old UPM (see issue #3891).
+    if ("glyf" in font or "GLYF" in font) and _hasTTHinting(font):
+        removeTTHinting(font)
 
 
 def main(args=None):
