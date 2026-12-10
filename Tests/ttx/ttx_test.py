@@ -210,6 +210,39 @@ class TTXTest(unittest.TestCase):
                 ),
             )
 
+    def test_process_failed_dump_removes_output_file(self):
+        # https://github.com/fonttools/fonttools/issues/972
+        file_name = "TestTTC.ttc"
+        font_path = self.getpath(file_name)
+        temp_path = self.temp_font(font_path, file_name)
+        jobs, options = ttx.parseOptions([temp_path])
+        ttx_file_path = jobs[0][2]
+        # parseOptions already created (touched) the output file
+        self.assertTrue(os.path.exists(ttx_file_path))
+        # dumping a TTC without a font number raises an error
+        with self.assertRaises(TTLibError):
+            ttx.process(jobs, options)
+        self.assertFalse(os.path.exists(ttx_file_path))
+
+    def test_process_failed_compile_removes_output_file(self):
+        # https://github.com/fonttools/fonttools/issues/972
+        self.temp_dir()
+        bad_ttx = os.path.join(self.tempdir, "bad.ttx")
+        with open(bad_ttx, "w") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<ttFont sfntVersion="\\x00\\x01\\x00\\x00">\n'
+                "<head>"
+                '<tableVersion value="1.0"/><flags value="bogus"/>'
+                "</head>\n</ttFont>\n"
+            )
+        jobs, options = ttx.parseOptions([bad_ttx])
+        ttf_file_path = jobs[0][2]
+        self.assertTrue(os.path.exists(ttf_file_path))
+        with self.assertRaises(Exception):
+            ttx.process(jobs, options)
+        self.assertFalse(os.path.exists(ttf_file_path))
+
     def test_parseOptions_splitTables(self):
         file_name = "TestTTF.ttf"
         font_path = self.getpath(file_name)
