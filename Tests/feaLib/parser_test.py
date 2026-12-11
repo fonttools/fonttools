@@ -644,7 +644,9 @@ class ParserTest(unittest.TestCase):
             "lookup L { include(foo/bar/lookup.fea); } L;",
             followIncludes=False,
         )
-        for block, filename in zip(doc.statements, ("foo/bar/test.fea", "foo/bar/lookup.fea")):
+        for block, filename in zip(
+            doc.statements, ("foo/bar/test.fea", "foo/bar/lookup.fea")
+        ):
             (s,) = block.statements
             self.assertEqual(type(s), ast.IncludeStatement)
             self.assertEqual(s.filename, filename)
