@@ -3355,48 +3355,34 @@ def subset_glyphs(self, s):
         else nonempty_tables
     )
     self.numSubTables = len(self.tables)
-    if is_cmap:
-        # Convert format 12 subtables that only hold BMP codepoints to
-        # format 4, if there is no format 4 subtable for that platform
-        # and language already (#243). Format 4 cannot represent glyph
-        # IDs above 0xFFFF, so check the IDs in the new glyph order.
-        bmp_encodings = {(0, 4): (0, 3), (3, 10): (3, 1)}
-        have_format4 = {
-            (t.platformID, t.language) for t in self.tables if t.format == 4
-        }
-        new_glyph_ids = {
-            g: i for i, g in enumerate(getattr(s, "new_glyph_order", ()))
-        }
-        new_glyph_ids.update(getattr(s, "reverseEmptiedGlyphMap", {}))
-
-        def glyph_id(name):
-            if name in new_glyph_ids:
-                return new_glyph_ids[name]
-            if name.startswith("gid") and name[3:].isdigit():
-                return int(name[3:])
-            return None
-
-        for i, t in enumerate(self.tables):
-            enc = bmp_encodings.get((t.platformID, t.platEncID))
-            if (
-                enc is None
-                or t.format != 12
-                or not t.cmap
-                or max(t.cmap) >= 0x10000
-                or (enc[0], t.language) in have_format4
-                or any(
-                    glyph_id(g) is None or glyph_id(g) > 0xFFFF
-                    for g in t.cmap.values()
-                )
-            ):
-                continue
-            new = CmapSubtable.newSubtable(4)
-            new.platformID, new.platEncID = enc
-            new.language = t.language
-            new.cmap = dict(t.cmap)
-            self.tables[i] = new
-            have_format4.add((enc[0], t.language))
     return self.tableTag == "cmap" or bool(self.tables)
+
+
+@_add_method(ttLib.getTableClass("cmap"))
+def prune_post_subset(self, font, options):
+    # A format 12 subtable that only holds BMP codepoints becomes format 4
+    # when its BMP-only encoding is not there yet (#243). This runs after
+    # the glyph order is final; a subtable that format 4 cannot hold (a
+    # glyph ID above 0xFFFF, or more than 64 KiB of data) stays format 12.
+    bmp_encodings = {(0, 4): (0, 3), (3, 10): (3, 1)}
+    existing = {(t.platformID, t.platEncID, t.language) for t in self.tables}
+    for i, t in enumerate(self.tables):
+        enc = bmp_encodings.get((t.platformID, t.platEncID))
+        if enc is None or t.format != 12 or not t.cmap or max(t.cmap) > 0xFFFF:
+            continue
+        if (*enc, t.language) in existing:
+            continue
+        new = CmapSubtable.newSubtable(4)
+        new.platformID, new.platEncID = enc
+        new.language = t.language
+        new.cmap = dict(t.cmap)
+        try:
+            new.compile(font)
+        except (struct.error, OverflowError):
+            continue
+        self.tables[i] = new
+        existing.add((*enc, t.language))
+    return True
 
 
 @_add_method(ttLib.getTableClass("DSIG"))
