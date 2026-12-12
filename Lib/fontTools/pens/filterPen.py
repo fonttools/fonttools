@@ -100,6 +100,9 @@ class ContourFilterPen(_PassThruComponentsMixin, RecordingPen):
         super(ContourFilterPen, self).__init__()
         self._outPen = outPen
 
+    def addVarComponent(self, glyphName, transformation, location, **kwargs):
+        self._outPen.addVarComponent(glyphName, transformation, location, **kwargs)
+
     def closePath(self):
         super(ContourFilterPen, self).closePath()
         self._flushContour()
