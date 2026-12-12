@@ -707,6 +707,27 @@ class SubsetTest:
         subsetfont = TTFont(subsetpath)
         self.expect_ttx(subsetfont, self.getpath("expect_sbix.ttx"), ["sbix"])
 
+    @pytest.mark.parametrize("graphic_type", ["dupe", "flip"])
+    def test_sbix_reference(self, graphic_type):
+        font = TTFont()
+        font.importXML(self.getpath("sbix.ttx"))
+        # Only one strike uses Y's bitmap for X.
+        glyphs = font["sbix"].strikes[20].glyphs
+        glyphs["X"].graphicType = graphic_type
+        glyphs["X"].referenceGlyphName = "Y"
+        glyphs["X"].imageData = None
+        image = glyphs["Y"].imageData
+        fontpath = self.temp_path(".ttf")
+        font.save(fontpath)
+
+        subsetpath = self.temp_path(".ttf")
+        subset.main([fontpath, "--text=X", "--output-file=%s" % subsetpath])
+        with TTFont(subsetpath) as result:
+            assert result.getBestCmap() == {ord("X"): "X"}
+            glyphs = result["sbix"].strikes[20].glyphs
+            assert glyphs["X"].graphicType == graphic_type
+            assert glyphs[glyphs["X"].referenceGlyphName].imageData == image
+
     def test_varComposite(self):
         fontpath = self.getpath("..", "..", "ttLib", "data", "varc-ac00-ac01.ttf")
         origfont = TTFont(fontpath)
