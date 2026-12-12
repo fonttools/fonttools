@@ -218,6 +218,9 @@ def escape(data):
 def escapeattr(data):
     data = escape(data)
     data = data.replace('"', "&quot;")
+    # XML parsers turn a literal newline or tab in an attribute value into a space
+    data = data.replace("\n", "&#10;")
+    data = data.replace("\t", "&#9;")
     return data
 
 
