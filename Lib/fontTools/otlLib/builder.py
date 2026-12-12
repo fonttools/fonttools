@@ -3094,29 +3094,36 @@ class ClassDefBuilder(object):
         self.glyphs_ = {}
         self.useClass0_ = useClass0
 
-    def canAdd(self, glyphs):
+    def _normalizeGlyphs(self, glyphs):
         if isinstance(glyphs, (set, frozenset)):
-            glyphs = sorted(glyphs)
-        glyphs = tuple(glyphs)
+            return tuple(sorted(glyphs))
+        return tuple(glyphs)
+
+    def _firstConflict(self, glyphs):
+        seen = set()
+        for glyph in glyphs:
+            if glyph in self.glyphs_ or glyph in seen:
+                return glyph
+            seen.add(glyph)
+        return None
+
+    def canAdd(self, glyphs):
+        glyphs = self._normalizeGlyphs(glyphs)
         if glyphs in self.classes_:
             return True
-        for glyph in glyphs:
-            if glyph in self.glyphs_:
-                return False
-        return True
+        return self._firstConflict(glyphs) is None
 
     def add(self, glyphs):
-        if isinstance(glyphs, (set, frozenset)):
-            glyphs = sorted(glyphs)
-        glyphs = tuple(glyphs)
+        glyphs = self._normalizeGlyphs(glyphs)
         if glyphs in self.classes_:
             return
+        conflict = self._firstConflict(glyphs)
+        if conflict is not None:
+            raise OpenTypeLibError(
+                f"Glyph {conflict} is already present in class.", None
+            )
         self.classes_.add(glyphs)
         for glyph in glyphs:
-            if glyph in self.glyphs_:
-                raise OpenTypeLibError(
-                    f"Glyph {glyph} is already present in class.", None
-                )
             self.glyphs_[glyph] = glyphs
 
     def classes(self):
