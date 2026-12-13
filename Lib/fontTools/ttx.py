@@ -118,6 +118,7 @@ from fontTools.misc.loggingTools import Timer
 from fontTools.misc.cliTools import makeOutputFileName
 import os
 import sys
+import tempfile
 import getopt
 import re
 import logging
@@ -442,14 +443,59 @@ def parseOptions(args):
 
 def process(jobs, options):
     for action, input, output in jobs:
-        try:
+        if output == "-" or action is ttList:
             action(input, output, options)
+            continue
+        if options.splitTables:
+            # Split dumps name extra files after the output file, so they
+            # cannot be written to a temp file first. Move an existing
+            # output aside instead and put it back if the dump fails.
+            backup = None
+            if os.path.isfile(output) and os.path.getsize(output) > 0:
+                fd, backup = tempfile.mkstemp(
+                    dir=os.path.dirname(os.path.abspath(output)),
+                    prefix=os.path.basename(output) + ".",
+                )
+                os.close(fd)
+                os.replace(output, backup)
+            try:
+                action(input, output, options)
+            except Exception:
+                if os.path.isfile(output):
+                    try:
+                        os.remove(output)
+                    except OSError:
+                        pass
+                if backup is not None and os.path.isfile(backup):
+                    os.replace(backup, output)
+                raise
+            if backup is not None:
+                os.remove(backup)
+            continue
+        # Write to a temp file next to the output and move it into place
+        # only on success, so a failed conversion never deletes or
+        # truncates an output file from an earlier run.
+        fd, temp_output = tempfile.mkstemp(
+            dir=os.path.dirname(os.path.abspath(output)),
+            prefix=os.path.basename(output) + ".",
+        )
+        os.close(fd)
+        try:
+            action(input, temp_output, options)
         except Exception:
-            # Do not leave an empty or partial output file behind when a
-            # conversion fails; see https://github.com/fonttools/fonttools/issues/972
-            if output != "-" and os.path.isfile(output):
-                os.remove(output)
+            try:
+                os.remove(temp_output)
+            except OSError:
+                pass
+            # Remove the empty file parseOptions touched, if it is still
+            # empty; a file with content predates this run, keep it.
+            if os.path.isfile(output) and os.path.getsize(output) == 0:
+                try:
+                    os.remove(output)
+                except OSError:
+                    pass
             raise
+        os.replace(temp_output, output)
 
 
 def main(args=None):

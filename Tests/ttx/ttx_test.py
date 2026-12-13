@@ -243,6 +243,26 @@ class TTXTest(unittest.TestCase):
             ttx.process(jobs, options)
         self.assertFalse(os.path.exists(ttf_file_path))
 
+    def test_process_failed_compile_keeps_existing_output_file(self):
+        # A failed conversion must not delete an output file that
+        # already existed with content from an earlier run.
+        self.temp_dir()
+        bad_ttx = os.path.join(self.tempdir, "bad.ttx")
+        with open(bad_ttx, "w") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<ttFont sfntVersion="\\x00\\x01\\x00\\x00">\n'
+                "<head></ttFont>\n"
+            )
+        out_path = os.path.join(self.tempdir, "out.ttf")
+        with open(out_path, "w") as f:
+            f.write("GOOD")
+        jobs, options = ttx.parseOptions(["-f", "-o", out_path, bad_ttx])
+        with self.assertRaises(Exception):
+            ttx.process(jobs, options)
+        with open(out_path) as f:
+            self.assertEqual(f.read(), "GOOD")
+
     def test_parseOptions_splitTables(self):
         file_name = "TestTTF.ttf"
         font_path = self.getpath(file_name)
