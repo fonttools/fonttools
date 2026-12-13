@@ -66,3 +66,36 @@ def test_merge_PrivateDicts_scalar_key_only_in_other_master():
     # its default value, so the key blends instead of being dropped.
     private = _merge(_TopDict({}), _TopDict({"BlueScale": 0.05}))
     assert private["BlueScale"] == pytest.approx([0.039625, 0.010375])
+
+
+class _RealFontDict:
+    def __init__(self, rawDict):
+        from fontTools.cffLib import PrivateDict
+
+        private = PrivateDict()
+        private.rawDict = dict(rawDict)
+        self.Private = private
+
+
+class _RealTopDict:
+    def __init__(self, rawDict):
+        self.FDArray = [_RealFontDict(rawDict)]
+
+
+def test_merge_PrivateDicts_real_PrivateDict_compiles_blend():
+    # Regression test for the review on #4519: with a real PrivateDict,
+    # getattr() caches the default as an attribute, and DictCompiler
+    # reads that cached attribute instead of rawDict. Omitting
+    # BlueScale from the default master and setting it in the other
+    # master must still compile to the blended value, not the default.
+    model = VariationModel([{}, {"wght": 1.0}], axisOrder=["wght"])
+    default = _RealTopDict({})
+    region = _RealTopDict({"BlueScale": 0.05})
+    merge_PrivateDicts([default, region], {0: (model, None)}, model, {0: {0: 0}})
+    private = default.FDArray[0].Private
+    assert private.rawDict["BlueScale"] == pytest.approx([0.039625, 0.010375])
+    # The merge must not leave a cached scalar attribute behind.
+    assert "BlueScale" not in private.__dict__
+    # Compilation reads the blended rawDict value, not the default.
+    compiler = private.getCompiler(None, None)
+    assert compiler.rawDict["BlueScale"] == pytest.approx([0.039625, 0.010375])

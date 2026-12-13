@@ -145,8 +145,12 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 if isinstance(pd.rawDict[key], list):
                     continue
                 try:
-                    private_dict.rawDict[key] = getattr(private_dict, key)
-                except AttributeError:
+                    # Read the default directly: getattr() would cache
+                    # it as an attribute on the real PrivateDict, and
+                    # the compiler would then read that cached scalar
+                    # instead of the blended value put in rawDict.
+                    private_dict.rawDict[key] = private_dict.defaults[key]
+                except (KeyError, AttributeError):
                     pass
         for key, value in private_dict.rawDict.items():
             dataList = []
@@ -208,8 +212,10 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                         values.append(pd.rawDict[key])
                         continue
                     try:
-                        values.append(getattr(pd, key))
-                    except AttributeError:
+                        # Same as above: do not let getattr() cache the
+                        # default as an attribute on a real PrivateDict.
+                        values.append(pd.defaults[key])
+                    except (KeyError, AttributeError):
                         missing = True
                         break
                 if missing:
