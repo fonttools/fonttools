@@ -1985,6 +1985,45 @@ def addLookupVariation(font):
     gsub.FeatureVariations.LookupVariationCount = 1
 
 
+@pytest.mark.parametrize(
+    "changes, expected",
+    [
+        (["-=rvrn"], {"dlig"}),
+        (["-=dlig"], {"rvrn"}),
+        (["-=dlig,rvrn", "+=dlig"], {"dlig"}),
+        (["-=dlig", "=*"], {"dlig", "rvrn"}),
+        (["-=dlig", "+=*"], {"dlig", "rvrn"}),
+        (["-=dlig", "=dlig"], {"dlig"}),
+    ],
+)
+def test_subset_layout_features_exclude_from_all(
+    featureVarsTestFont, changes, expected
+):
+    font = featureVarsTestFont
+    options = subset.Options()
+    options.parse_opts(
+        ["--layout-features=*"] + ["--layout-features" + c for c in changes]
+    )
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(unicodes=[ord("f"), ord("$")])
+    subsetter.subset(font)
+
+    features = font["GSUB"].table.FeatureList.FeatureRecord
+    assert {rec.FeatureTag for rec in features} == expected
+    assert ("f_f" in font.getGlyphOrder()) == ("dlig" in expected)
+    assert ("dollar.rvrn" in font.getGlyphOrder()) == ("rvrn" in expected)
+
+
+def test_layout_features_report_exclusions(capsys):
+    options = subset.Options()
+    options.parse_opts(
+        ["--layout-features=*", "--layout-features-=liga,1234", "--layout-features=?"]
+    )
+    assert "['*'] except ['1234', 'liga']" in capsys.readouterr().out
+    options.parse_opts(["--layout-features+=*", "--layout-features-=*"])
+    assert options.layout_features == []
+
+
 def test_subset_feature_variations_keep_all(featureVarsTestFont):
     font = featureVarsTestFont
 
