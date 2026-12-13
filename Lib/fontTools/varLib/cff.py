@@ -134,6 +134,20 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 last_pd = pd
             pds.append(pd)
         num_masters = len(pds)
+        # The loop below walks the default font's keys only, so a blend
+        # key set only in another master would be dropped. Fill in the
+        # default font's value for such keys first, where the key has a
+        # default, so they blend as if it had been set explicitly.
+        for pd in pds[1:]:
+            for key in pd.rawDict:
+                if key in private_dict.rawDict or key not in pd_blend_fields:
+                    continue
+                if isinstance(pd.rawDict[key], list):
+                    continue
+                try:
+                    private_dict.rawDict[key] = getattr(private_dict, key)
+                except AttributeError:
+                    pass
         for key, value in private_dict.rawDict.items():
             dataList = []
             if key not in pd_blend_fields:
@@ -184,9 +198,21 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 if not any_points_differ:
                     dataList = [data[0] for data in dataList]
             else:
-                try:
-                    values = [pd.rawDict[key] for pd in pds]
-                except KeyError:
+                # A master that omits a scalar key means its default
+                # value, which PrivateDict already knows; only keys
+                # with no default are skipped, with a warning.
+                values = []
+                missing = False
+                for pd in pds:
+                    if key in pd.rawDict:
+                        values.append(pd.rawDict[key])
+                        continue
+                    try:
+                        values.append(getattr(pd, key))
+                    except AttributeError:
+                        missing = True
+                        break
+                if missing:
                     print(
                         "Warning: {key} in default font Private dict is "
                         "missing from another font, and was "
