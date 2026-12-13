@@ -200,6 +200,17 @@ class CmapSubtableTest(unittest.TestCase):
         with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
             subtable.decompile(data, ttLib.TTFont())
 
+    def test_decompile_subtable_format_4_odd_length(self):
+        # segCount = 1 and the segment arrays are present, but one extra
+        # byte makes the count odd: the array conversion used to raise a
+        # bare ValueError on the odd length.
+        subtable = CmapSubtable.newSubtable(4)
+        body = struct.pack(">4H", 2, 2, 0, 0)  # segCountX2 = 2
+        body += b"\x00" * 11
+        data = struct.pack(">HHH", 4, 6 + len(body), 0) + body
+        with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
+            subtable.decompile(data, ttLib.TTFont())
+
     def test_decompile_subtable_format_4_short_segment_header(self):
         # fewer than the 8 bytes of the segment header are present, which
         # used to raise a bare struct.error.

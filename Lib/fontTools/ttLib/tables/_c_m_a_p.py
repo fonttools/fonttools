@@ -972,6 +972,15 @@ class cmap_format_4(CmapSubtable):
                 % (segCount, 2 * (4 * segCount + 1), len(data))
             )
 
+        # Format 4 is made of 16-bit values only, so an odd byte count is
+        # always a truncation; without this check the array conversion
+        # below raises a bare ValueError instead.
+        if len(data) % 2:
+            raise TTLibError(
+                "cmap format 4 subtable is truncated: odd byte count %d"
+                % len(data)
+            )
+
         allCodes = array.array("H")
         allCodes.frombytes(data)
         self.data = data = None
