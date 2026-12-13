@@ -57,6 +57,12 @@ def addFeatureVariations(font, conditionalSubstitutions, featureTag="rvrn"):
     featureTags = [featureTag] if isinstance(featureTag, str) else sorted(featureTag)
     processLast = "rvrn" not in featureTags or len(featureTags) > 1
 
+    # A rule with no substitutions would build an empty lookup (#1893).
+    if any(not substitution for _, substitution in conditionalSubstitutions):
+        raise VarLibValidationError(
+            "Conditional substitution rules must contain at least one substitution"
+        )
+
     _checkSubstitutionGlyphsExist(
         glyphNames=set(font.getGlyphOrder()),
         substitutions=conditionalSubstitutions,
