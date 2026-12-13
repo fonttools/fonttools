@@ -1006,12 +1006,18 @@ class Glyph(object):
         yFormat = ">"  # big endian
         j = 0
         while True:
+            if pos >= len(data):
+                raise ttLib.TTLibError("not enough 'glyf' table data")
             flag = data[pos]
             pos += 1
             repeat = 1
             if flag & flagRepeat:
+                if pos >= len(data):
+                    raise ttLib.TTLibError("not enough 'glyf' table data")
                 repeat = data[pos] + 1
                 pos += 1
+            if j + repeat > nCoordinates:
+                raise ttLib.TTLibError("too many 'glyf' flags")
             for k in range(repeat):
                 if flag & flagXShort:
                     xFormat = xFormat + "B"
@@ -1034,6 +1040,8 @@ class Glyph(object):
                 "too much glyph data: %d excess bytes",
                 len(data) - pos - (xDataLen + yDataLen),
             )
+        if len(data) - pos < xDataLen + yDataLen:
+            raise ttLib.TTLibError("not enough 'glyf' table data")
         xCoordinates = struct.unpack(xFormat, data[pos : pos + xDataLen])
         yCoordinates = struct.unpack(
             yFormat, data[pos + xDataLen : pos + xDataLen + yDataLen]
