@@ -246,9 +246,7 @@ class WOFF2Reader(SFNTReader):
         for tag in tableDependencies:
             self._decompileTable(tag)
         hmtxTable = self.ttFont["hmtx"] = WOFF2HmtxTable()
-        hmtxTable.reconstruct(data, self.ttFont)
-        data = hmtxTable.compile(self.ttFont)
-        return data
+        return hmtxTable.reconstruct(data, self.ttFont)
 
     def _decompileTable(self, tag):
         """Decompile table data and store it inside self.ttFont."""
@@ -1280,15 +1278,25 @@ class WOFF2HmtxTable(getTableClass("hmtx")):
         if data:
             raise TTLibError("too much '%s' table data" % self.tableTag)
 
+        # Serialize the metrics as they are built: the reconstructed data
+        # must contain exactly numberOfHMetrics long metrics, whereas the
+        # generic hmtx compiler re-derives that count by trimming trailing
+        # glyphs whose advance equals the last advance, which would make
+        # the data inconsistent with the font's hhea table.
         self.metrics = {}
+        reconstructedData = []
         for i in range(numberOfHMetrics):
             glyphName = glyphOrder[i]
             advanceWidth, lsb = advanceWidthArray[i], lsbArray[i]
             self.metrics[glyphName] = (advanceWidth, lsb)
+            reconstructedData.append(struct.pack(">Hh", advanceWidth, lsb))
         lastAdvance = advanceWidthArray[-1]
         for i in range(numberOfSideBearings):
             glyphName = glyphOrder[i + numberOfHMetrics]
-            self.metrics[glyphName] = (lastAdvance, leftSideBearingArray[i])
+            lsb = leftSideBearingArray[i]
+            self.metrics[glyphName] = (lastAdvance, lsb)
+            reconstructedData.append(struct.pack(">h", lsb))
+        return b"".join(reconstructedData)
 
     def transform(self, ttFont):
         glyphOrder = ttFont.getGlyphOrder()
