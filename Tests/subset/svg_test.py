@@ -532,3 +532,25 @@ def test_subset_svg_missing_glyph(empty_svg_font, tmp_path):
 )
 def test_ranges(ints, expected_ranges):
     assert list(ranges(ints)) == expected_ranges
+
+
+@pytest.mark.parametrize("style", ["fill:url(#lg1)", "fill: url(#lg1)"])
+def test_subset_svg_keeps_gradient_referenced_from_style(
+    empty_svg_font, tmp_path, style
+):
+    font = empty_svg_font
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<defs><linearGradient id="lg1"/></defs>'
+        '<g id="glyph1"><path d="M0,0" style="%s"/></g>'
+        "</svg>" % style
+    )
+    font["SVG "].docList.append((svg, 1, 1))
+    svg_font_path = tmp_path / "TestSVG.ttf"
+    font.save(svg_font_path)
+    subset_path = svg_font_path.with_suffix(".subset.ttf")
+
+    subset.main([str(svg_font_path), f"--output-file={subset_path}", "--gids=1"])
+
+    subset_svg = TTFont(subset_path)["SVG "].docList[0].data
+    assert 'id="lg1"' in subset_svg
