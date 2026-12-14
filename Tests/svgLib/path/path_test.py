@@ -3,6 +3,7 @@ from fontTools.misc.textTools import tobytes
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.svgLib import SVGPath
 
+import logging
 import os
 from tempfile import NamedTemporaryFile
 
@@ -89,6 +90,40 @@ class SVGPathTest(object):
             ("endPath", ()),
             ("moveTo", ((15.0, 26.0),)),
             ("lineTo", ((17.0, 28.0),)),
+            ("endPath", ()),
+        ]
+
+    def test_use_warns_once_per_draw(self, caplog):
+        svg = SVGPath.fromstring(
+            b"""<svg xmlns="http://www.w3.org/2000/svg"
+                     xmlns:xlink="http://www.w3.org/1999/xlink">
+              <defs><path id="g" d="M0 0L10 0L10 10Z"/></defs>
+              <use xlink:href="#g"/>
+              <g><use href="#g"/></g>
+            </svg>"""
+        )
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert pen.value == []
+        assert len(caplog.records) == 1
+        assert caplog.records[0].levelno == logging.WARNING
+        assert "<use> is not supported" in caplog.messages[0]
+
+    def test_use_in_defs_does_not_warn(self, caplog):
+        svg = SVGPath.fromstring(
+            b"""<svg xmlns="http://www.w3.org/2000/svg">
+              <defs><use href="#g"/></defs>
+              <path id="g" d="M1 2 L3 4"/>
+            </svg>"""
+        )
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert not caplog.records
+        assert pen.value == [
+            ("moveTo", ((1.0, 2.0),)),
+            ("lineTo", ((3.0, 4.0),)),
             ("endPath", ()),
         ]
 
