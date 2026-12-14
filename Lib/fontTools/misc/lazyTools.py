@@ -1,5 +1,6 @@
 from collections import UserDict, UserList
 from collections.abc import Sequence
+from operator import index
 
 __all__ = ["LazyDict", "LazyList"]
 
@@ -28,6 +29,7 @@ class LazyList(UserList):
         if isinstance(k, slice):
             indices = range(*k.indices(len(self)))
             return [self[i] for i in indices]
+        k = index(k)
         n = len(self)
         if k < 0:
             k += n
