@@ -409,6 +409,21 @@ class KernTable_format_0_Test(object):
             (a, b): 0 for (a, b) in itertools.product(font.getGlyphOrder(), repeat=2)
         }
 
+    @pytest.mark.parametrize(
+        "length",
+        [
+            len(KERN_VER_0_FMT_0_DATA) - 6,  # last pair missing
+            len(KERN_VER_0_FMT_0_DATA) - 1,  # last pair cut short
+        ],
+    )
+    def test_decompileTruncatedSubtable(self, font, caplog, length):
+        kern = newTable("kern")
+        kern.decompile(KERN_VER_0_FMT_0_DATA[:length], font)
+
+        st = kern.kernTables[0]
+        assert st.kernTable == {("E", "M"): -40, ("E", "c"): 40}
+        assert "truncated 'kern' subtable: 3 pairs declared, 2 present" in caplog.text
+
 
 if __name__ == "__main__":
     import sys
