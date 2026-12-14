@@ -86,7 +86,7 @@ class OS2TableTest(unittest.TestCase):
         self.assertEqual(table.getCodePageRanges(), bits)
         with self.assertRaises(ValueError):
             table.setCodePageRanges([-1])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "expected 0 <= int <= 63, found: 64"):
             table.setCodePageRanges([64])
         with self.assertRaises(ValueError):
             table.setCodePageRanges([255])
