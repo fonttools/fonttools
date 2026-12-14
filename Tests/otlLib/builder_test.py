@@ -1827,6 +1827,30 @@ def test_buildStatTable(axes, axisValues, elidedFallbackName, expected_ttx):
     assert expected_ttx == ttx
 
 
+def test_buildStatTable_linkedValue_with_nominalValue_raises():
+    # https://github.com/fonttools/fonttools/issues/2804
+    font = ttLib.TTFont()
+    font["name"] = ttLib.newTable("name")
+    font["name"].names = []
+    axes = [
+        dict(
+            tag="wght",
+            name="Weight",
+            values=[
+                dict(
+                    nominalValue=400,
+                    rangeMinValue=350,
+                    rangeMaxValue=450,
+                    name="Regular",
+                    linkedValue=700,
+                )
+            ],
+        )
+    ]
+    with pytest.raises(ValueError, match="linkedValue"):
+        builder.buildStatTable(font, axes)
+
+
 def test_buildStatTable_platform_specific_names():
     # PR: https://github.com/fonttools/fonttools/pull/2528
     # Introduce new 'platform' feature for creating a STAT table.
