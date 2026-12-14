@@ -179,7 +179,8 @@ class PathBuilder(object):
         parse_fn = getattr(self, "_parse_%s" % tag.lower(), None)
         if not callable(parse_fn):
             return False
+        path_count = len(self.paths)
         parse_fn(el)
-        if "transform" in el.attrib:
+        if "transform" in el.attrib and len(self.paths) > path_count:
             self.transforms[-1] = _transform(el.attrib["transform"])
         return True
