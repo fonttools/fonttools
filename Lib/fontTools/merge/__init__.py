@@ -26,7 +26,7 @@ from fontTools.merge.cmap import (
     renameCFFCharStrings,
     _flattenDmap,
 )
-from fontTools.merge.layout import layoutPreMerge, layoutPostMerge
+from fontTools.merge.layout import layoutPreMerge, layoutPostMerge, shareMarkBaseAnchors
 from fontTools.merge.options import Options
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
 import fontTools.merge.tables
@@ -188,6 +188,8 @@ class Merger(object):
                     log.info("Merged '%s'.", tag)
                 else:
                     log.info("Dropped '%s'.", tag)
+
+        shareMarkBaseAnchors(mega, self.duplicateGlyphsPerFont)
 
         del self.duplicateGlyphsPerFont
         del self.fonts
