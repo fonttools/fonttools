@@ -98,3 +98,41 @@ class TestFilenames(unittest.TestCase):
         self.assertEqual(
             handleClash2(existing=e, prefix=prefix, suffix=suffix), "00000.2.0000000000"
         )
+
+
+class TestExistingIterables(unittest.TestCase):
+    """The collision helpers take any iterable of existing names.
+
+    A one-shot iterator must not be consumed by the first membership test,
+    otherwise a name that already exists is returned.
+    """
+
+    existing = ["a000000000000002.glif", "a000000000000001.glif", "a.glif"]
+
+    def iterables(self, names):
+        yield list(names)
+        yield iter(names)
+        yield (name for name in names)
+
+    def test_userNameToFileName_with_iterator(self):
+        for existing in self.iterables(self.existing):
+            with self.subTest(existing=type(existing).__name__):
+                self.assertEqual(
+                    userNameToFileName("a", existing=existing, suffix=".glif"),
+                    "a000000000000003.glif",
+                )
+
+    def test_handleClash1_with_iterator(self):
+        for existing in self.iterables(self.existing):
+            with self.subTest(existing=type(existing).__name__):
+                name = handleClash1("a", existing, suffix=".glif")
+                self.assertEqual(name, "a000000000000003.glif")
+                self.assertNotIn(name.lower(), self.existing)
+
+    def test_handleClash2_with_iterator(self):
+        names = ["2.glif", "1.glif"]
+        for existing in self.iterables(names):
+            with self.subTest(existing=type(existing).__name__):
+                name = handleClash2(existing, suffix=".glif")
+                self.assertEqual(name, "3.glif")
+                self.assertNotIn(name.lower(), names)
