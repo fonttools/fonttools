@@ -121,6 +121,16 @@ class BaseTTXConverter(DefaultTable):
         use_hb_repack = font.cfg[USE_HARFBUZZ_REPACKER]
         if self.tableTag in ("GSUB", "GPOS"):
             if (
+                getattr(self.table, "FeatureVariations", None) is not None
+                and self.table.Version < 0x00010001
+            ):
+                log.warning(
+                    "Ignoring FeatureVariations in %s version 0x%08x "
+                    "(requires version 1.1 or later)",
+                    self.tableTag,
+                    self.table.Version,
+                )
+            if (
                 use_hb_repack is None
                 and getattr(self.table, "Version", 0) >= 0x00010002
             ):

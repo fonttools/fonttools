@@ -427,7 +427,14 @@ def _add_gvar(font, masterModel, master_ttfs, tolerance=0.5, optimize=True):
             gvar.variations[glyph].append(var)
 
 
-def _remove_TTHinting(font):
+def removeTTHinting(font):
+    """Remove TrueType hinting from font.
+
+    Drops the hinting tables (cvar, cvt, fpgm, prep), the hinting instructions of
+    all glyphs, and resets the maxp fields that describe them. Hinting programs are
+    written in the font units of the font they were made for, so they have to go
+    whenever the glyph data no longer matches them.
+    """
     for tag in ("cvar", "cvt ", "fpgm", "prep"):
         if tag in font:
             del font[tag]
@@ -463,7 +470,7 @@ def _merge_TTHinting(font, masterModel, master_ttfs):
             log.warning(
                 "Masters have incompatible %s tables, hinting is discarded." % tag
             )
-            _remove_TTHinting(font)
+            removeTTHinting(font)
             return
 
     # glyf table
@@ -483,7 +490,7 @@ def _merge_TTHinting(font, masterModel, master_ttfs):
                 % name
             )
             # TODO Only drop hinting from this glyph.
-            _remove_TTHinting(font)
+            removeTTHinting(font)
             return
 
     # cvt table
@@ -497,7 +504,7 @@ def _merge_TTHinting(font, masterModel, master_ttfs):
 
     if not models.allEqual(len(c) for c in nonNone_cvs):
         log.warning("Masters have incompatible cvt tables, hinting is discarded.")
-        _remove_TTHinting(font)
+        removeTTHinting(font)
         return
 
     variations = []

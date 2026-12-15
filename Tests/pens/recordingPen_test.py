@@ -115,3 +115,12 @@ class LerpRecordingsTest:
         second = [start, ("qCurveTo", [(0, 110), (90, 0)]), close]
         expected = ("qCurveTo", [(0, 105), (95, 0)])
         assert list(lerpRecordings(first, second)) == [start, expected, close]
+
+    @pytest.mark.parametrize("op", ["qCurveTo", "curveTo"])
+    def test_mismatched_point_counts(self, op):
+        points = ((0, 10), (10, 10), (10, 0))
+        first = [(op, points)]
+        second = [(op, (*points, (20, 0)))]
+        for recordings in ((first, second), (second, first)):
+            with pytest.raises(ValueError):
+                list(lerpRecordings(*recordings))

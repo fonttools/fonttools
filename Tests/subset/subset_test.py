@@ -7,7 +7,7 @@ from fontTools import subset
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.boundsPen import BoundsPen
-from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib import TTFont, getTableClass, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables import otTables as ot
@@ -1462,6 +1462,95 @@ class SubsetTest:
         subset.main([fontpath, "--glyphs=a", "--output-file=%s" % subsetpath])
         subsetfont = TTFont(subsetpath)
         self.expect_ttx(subsetfont, self.getpath("CmapSubsetTest.subset.ttx"), ["cmap"])
+
+    def test_cmap_format12_to_format4(self):
+        # A format 12 subtable holding only BMP codepoints is converted
+        # to format 4 when there is no format 4 subtable already (#243).
+        fontpath = self.compile_font(self.getpath("CmapSubsetTest.ttx"), ".ttf")
+        font = TTFont(fontpath)
+        font["cmap"].tables = [t for t in font["cmap"].tables if t.format == 12]
+        font["cmap"].numSubTables = len(font["cmap"].tables)
+        fontpath = self.temp_path(".ttf")
+        font.save(fontpath)
+        subsetpath = self.temp_path(".ttf")
+        subset.main([fontpath, "--glyphs=a", "--output-file=%s" % subsetpath])
+        subsetfont = TTFont(subsetpath)
+        tables = [
+            (t.format, t.platformID, t.platEncID) for t in subsetfont["cmap"].tables
+        ]
+        assert tables == [(4, 0, 3), (4, 3, 1)]
+        assert subsetfont.getBestCmap() == {0x61: "a"}
+
+    def _make_cmap_font(self, tables):
+        glyph_order = [".notdef", "a", "b"]
+        fb = FontBuilder(1000, isTTF=True)
+        fb.setupGlyphOrder(glyph_order)
+        fb.setupCharacterMap({})
+        fb.setupGlyf({name: Glyph() for name in glyph_order})
+        fb.setupHorizontalMetrics({name: (500, 0) for name in glyph_order})
+        fb.setupHorizontalHeader()
+        fb.setupOS2()
+        fb.setupPost()
+        fb.font["cmap"].tables = tables
+        return fb.font
+
+    @staticmethod
+    def _cmap_subtable(format, platformID, platEncID, cmap):
+        table = CmapSubtable.newSubtable(format)
+        table.platformID, table.platEncID, table.language = platformID, platEncID, 0
+        table.cmap = cmap
+        return table
+
+    def test_cmap_format12_kept_when_format4_exists(self):
+        # An existing format 4 subtable for the same encoding, even with a
+        # different mapping, is left alone and the format 12 is not
+        # converted (#243).
+        font = self._make_cmap_font(
+            [
+                self._cmap_subtable(4, 0, 3, {0x62: "a"}),
+                self._cmap_subtable(12, 0, 4, {0x61: "a", 0x62: "b"}),
+            ]
+        )
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=[0x61, 0x62])
+        subsetter.subset(font)
+        font.save(io.BytesIO())
+        tables = {
+            (t.platformID, t.platEncID): (t.format, t.cmap) for t in font["cmap"].tables
+        }
+        assert tables[(0, 3)] == (4, {0x62: "a"})
+        assert tables[(0, 4)] == (12, {0x61: "a", 0x62: "b"})
+
+    def test_cmap_format12_next_to_format6(self):
+        # A (0, 3) format 6 subtable already claims the BMP-only encoding,
+        # so the (0, 4) format 12 next to it must not be converted into a
+        # second (0, 3) record (#243).
+        font = self._make_cmap_font(
+            [
+                self._cmap_subtable(6, 0, 3, {0x61: "a"}),
+                self._cmap_subtable(12, 0, 4, {0x61: "a", 0x62: "b"}),
+            ]
+        )
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=[0x61, 0x62])
+        subsetter.subset(font)
+        font.save(io.BytesIO())
+        tables = [(t.format, t.platformID, t.platEncID) for t in font["cmap"].tables]
+        assert tables == [(6, 0, 3), (12, 0, 4)]
+
+    def test_cmap_format13_not_converted(self):
+        # Only format 12 subtables are converted; a (3, 10) format 13
+        # subtable stays as it is (#243).
+        font = self._make_cmap_font(
+            [self._cmap_subtable(13, 3, 10, {0x61: "a", 0x62: "b"})]
+        )
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=[0x61, 0x62])
+        subsetter.subset(font)
+        font.save(io.BytesIO())
+        (table,) = font["cmap"].tables
+        assert (table.format, table.platformID, table.platEncID) == (13, 3, 10)
+        assert table.cmap == {0x61: "a", 0x62: "b"}
 
     def test_cmap_format14(self):
         fontpath = self.compile_font(self.getpath("cmap14_font1.ttx"), ".otf")
@@ -3791,6 +3880,24 @@ def test_preserve_name_ids_when_used_elsewhere():
     visitor.TABLES = ("STAT", "fvar")
     visitor.visit(font)
     assert all(id >= 256 or id == 5 for id in visitor.seen)
+
+
+def test_dropped_layout_tables_are_not_decompiled(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("dropped table was decompiled")
+
+    for tag in ("GSUB", "GPOS"):
+        monkeypatch.setattr(getTableClass(tag), "decompile", fail)
+
+    font = TTFont(pathlib.Path(__file__).parent / "data" / "Lobster.subset.otf")
+    options = subset.Options()
+    options.drop_tables += ["GSUB", "GPOS"]
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(text="ABC")
+    subsetter.subset(font)
+
+    assert "GSUB" not in font
+    assert "GPOS" not in font
 
 
 if __name__ == "__main__":

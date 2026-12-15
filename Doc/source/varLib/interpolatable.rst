@@ -5,6 +5,36 @@ interpolatable
 Note also that :mod:`varLib.interpolatable` supports some :doc:`optional </optional>`
 external libraries.
 
+Command-line examples
+=====================
+
+Check the masters referenced by a DesignSpace document::
+
+    fonttools varLib.interpolatable Family.designspace
+
+Alternatively, pass a variable font, or several master fonts::
+
+    fonttools varLib.interpolatable Family-VF.ttf
+    fonttools varLib.interpolatable Regular.ttf Bold.ttf
+
+To check only selected glyphs, pass their space-separated names as a single
+quoted argument. For example::
+
+    fonttools varLib.interpolatable --glyphs "A B C" Family.designspace
+
+Generate a graphical PDF report with ``--pdf``::
+
+    fonttools varLib.interpolatable --pdf report.pdf Family.designspace
+
+``--html report.html`` and ``--ps report.ps`` select HTML and PostScript reports.
+Graphical reports require Pycairo and the Cairo library. See the
+:doc:`optional dependencies </optional>` for details. A text report is written
+to standard output by default. Use ``--output report.txt`` to write it to a file.
+The command exits with status 1 when it finds problems and status 0 otherwise.
+
+Master comparisons
+==================
+
 When location data is available, master pairs are chosen using a
 minimum spanning tree within each discrete-axis subspace. An edge is allowed
 only when one master's set of nonzero continuous axes is a subset of the

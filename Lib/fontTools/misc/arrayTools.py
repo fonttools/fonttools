@@ -346,6 +346,10 @@ def pairwise(iterable, reverse=False):
         (('a', 'b'), ('b', 'c'), ('c', 'd'), ('d', 'a'))
         >>> tuple(pairwise(['a', 'b', 'c', 'd'], reverse=True))
         (('d', 'c'), ('c', 'b'), ('b', 'a'), ('a', 'd'))
+        >>> tuple(pairwise(iter([])))
+        ()
+        >>> tuple(pairwise([None]))
+        ((None, None),)
     """
     if not iterable:
         return
@@ -353,7 +357,10 @@ def pairwise(iterable, reverse=False):
         it = reversed(iterable)
     else:
         it = iter(iterable)
-    first = next(it, None)
+    sentinel = object()
+    first = next(it, sentinel)
+    if first is sentinel:
+        return
     a = first
     for b in it:
         yield (a, b)

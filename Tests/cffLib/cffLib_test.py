@@ -284,6 +284,28 @@ class CffLibTest(DataFilesHandler):
 
         self.assertEqual(TTFont(data)["CFF "].cff.fontNames, ["Caf\u00e9Sans"])
 
+    def test_remove_hints_CFF_subroutine_return(self):
+        # The return ending a CFF subroutine is not content, so a subroutine of
+        # only hints is empty after dehinting and its call is dropped.
+        from fontTools.misc.psCharStrings import T2CharString
+
+        font = TTFont(recalcBBoxes=False, recalcTimestamp=False)
+        font.importXML(self.getpath("TestOTF.ttx"))
+        cff = font["CFF "].cff
+        subrs = cff[0].Private.Subrs
+        subrs.append(T2CharString(program=[10, 20, "hstem", "return"]))
+        charstring = cff[0].CharStrings["period"]
+        program = charstring.program
+        # The width, then the call that supplies the stem operands.
+        charstring.setProgram(program[:1] + [-106, "callsubr"] + program[1:])
+        expected = _drawGlyphs(font)
+
+        cff.remove_hints()
+
+        assert charstring.program == program
+        assert len(subrs) == 1
+        assert _drawGlyphs(font) == expected
+
 
 class CFFToCFF2Test(DataFilesHandler):
     def test_conversion_without_glyph_names_in_post(self):
@@ -407,10 +429,10 @@ def _makeCFF2Font(glyphOrder, fdSelect=None):
     return TTFont(buf, recalcBBoxes=False)
 
 
-def _drawGlyphs(font):
+def _drawGlyphs(font, location=None):
     from fontTools.pens.recordingPen import RecordingPen
 
-    glyphSet = font.getGlyphSet()
+    glyphSet = font.getGlyphSet(location=location)
     result = []
     for glyphName in font.getGlyphOrder():
         pen = RecordingPen()
@@ -452,6 +474,129 @@ def test_remove_unused_subroutines_sparse_indices(local):
     assert _drawGlyphs(font) == expected
 
 
+@pytest.mark.parametrize(
+    "subrs, head, tail",
+    [
+        # The subroutine is the path operator, its operands are in the caller.
+        ([["hlineto"]], [10, 20, "hstem", 258, "hmoveto", 84, 585, 217, 71], []),
+        # The subroutine ends with an operand of the caller's operator.
+        ([[10, 20, "hstem", 258]], [], ["hmoveto", 84, 585, 217, 71, "hlineto"]),
+        (
+            [[5, 1, -1, 1, "blend", 30]],
+            [10, 20, "hstemhm"],
+            ["hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[5, 1, -1, 1, "blend"]],
+            [10, 20, "hstemhm"],
+            [30, 2, -1, 1, "blend", "hintmask", b"\xc0", 258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[20, "hstem"]],
+            [10, 3, -2, 1, "blend"],
+            [258, "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[5, 1, -1, 1, "blend"]],
+            [10, 20, "hstemhm"],
+            [30, "hintmask", b"\xc0", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
+        ),
+        (
+            [[10, 3, -2, 1, "blend"], [20, "hstem"]],
+            [],
+            [-106, "callsubr", 258, "hmoveto", 84, 585, 217, 71, "hlineto"],
+        ),
+        ([["blend"]], [10, 20, "hstem", 258, "hmoveto", 84, 3, 7, 1], ["hlineto"]),
+        (
+            [[1, "vsindex"]],
+            [10, 20, "hstemhm"],
+            [
+                5,
+                30,
+                "hintmask",
+                b"\xc0",
+                258,
+                -30,
+                1,
+                "blend",
+                "hmoveto",
+                84,
+                "hlineto",
+            ],
+        ),
+        (
+            [[10, 20, "hstem"]],
+            [1, "vsindex"],
+            [258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[1, "vsindex", 10, 20, "hstem", 258]],
+            [],
+            [-30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[1, "vsindex", 5, 30]],
+            [10, 20, "hstemhm"],
+            ["hintmask", b"\xc0", 258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+        (
+            [[1, "vsindex"]],
+            [10, 20, "hstem"],
+            [258, -30, 1, "blend", "hmoveto", 84, "hlineto"],
+        ),
+    ],
+    ids=[
+        "operator",
+        "operand",
+        "blend-with-trailing-operand",
+        "blend-in-caller-before-mask",
+        "blend-in-caller-before-stem-call",
+        "blend-before-mask",
+        "blend-before-stem-call",
+        "blend-after-move",
+        "vsindex-before-mask",
+        "vsindex-before-stem-call",
+        "vsindex-in-trimmed-subroutine",
+        "vsindex-with-trailing-operands",
+        "vsindex-in-retained-call",
+    ],
+)
+def test_remove_hints_cff2_subroutine_last_token(subrs, head, tail):
+    from fontTools.cffLib import SubrsIndex
+    from fontTools.cffLib.transforms import desubroutinizeCharString
+    from fontTools.misc.psCharStrings import T2CharString
+
+    font = TTFont()
+    font.importXML(
+        os.path.join(os.path.dirname(__file__), "data", "TestCFF2Widths.ttx")
+    )
+    top = font["CFF2"].cff[0]
+    private = top.FDArray[0].Private
+    private.Subrs = SubrsIndex()
+    for subr in subrs:
+        private.Subrs.append(T2CharString(program=subr))
+    top.CharStrings["A"].setProgram(head + [-107, "callsubr"] + tail)
+
+    def reload(font):
+        buf = BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        return TTFont(buf)
+
+    font = reload(font)
+    expected = [_drawGlyphs(font, {"wght": w}) for w in (200, 900)]
+
+    font["CFF2"].cff.remove_hints()
+
+    result = reload(font)
+    assert [_drawGlyphs(result, {"wght": w}) for w in (200, 900)] == expected
+
+    # A duplicate vsindex can leave the outlines unchanged but is invalid CFF2.
+    charstring = result["CFF2"].cff[0].CharStrings["A"]
+    desubroutinizeCharString(charstring)
+    assert charstring.program.count("vsindex") <= 1
+
+
 def _convertAndReload(font):
     from fontTools.cffLib.CFF2ToCFF import convertCFF2ToCFF
 
@@ -462,7 +607,7 @@ def _convertAndReload(font):
     return TTFont(buf)
 
 
-class CFF2ToCFFTest(unittest.TestCase):
+class CFF2ToCFFTest(DataFilesHandler):
     def test_single_fontdict_converts_to_name_keyed(self):
         glyphOrder = [".notdef", "A", "B"]
         font = _makeCFF2Font(glyphOrder)
@@ -507,6 +652,65 @@ class CFF2ToCFFTest(unittest.TestCase):
         self.assertEqual(len(topDict.FDArray), 2)
         self.assertEqual(topDict.FDSelect.gidArray, [0, 1, 1])
         self.assertEqual(_drawGlyphs(font), expected)
+
+    def _make_fdselect_font(self, fmt, fdIndex=1):
+        font = TTFont(recalcBBoxes=False)
+        font.importXML(self.getpath("TestFDSelect4.ttx"))
+        topDict = font["CFF2"].cff[0]
+        topDict.FDSelect.format = fmt
+        # Keep both Private DICTs nonempty when compiled.
+        for fd in topDict.FDArray:
+            fd.Private.BlueValues = [-10, 0]
+        if fdIndex > 1:
+            for _ in range(255):
+                topDict.FDArray.append(copy.deepcopy(topDict.FDArray[1]))
+            topDict.CharStrings["a"].fdSelectIndex = fdIndex
+
+        buf = BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        return TTFont(buf, recalcBBoxes=False)
+
+    def test_FDSelect_formats(self):
+        for fmt in (3, 4):
+            with self.subTest(fmt=fmt):
+                font = self._make_fdselect_font(fmt)
+                source = font["CFF2"].cff[0].FDSelect
+                self.assertEqual(source.format, fmt)
+                self.assertEqual(source.gidArray, [0, 0, 1])
+
+                result = _convertAndReload(font)["CFF "].cff[0].FDSelect
+                self.assertEqual(result.gidArray, [0, 0, 1])
+                if fmt == 3:
+                    self.assertEqual(result.format, 3)
+                else:
+                    self.assertIn(result.format, (0, 3))
+
+    def test_FDSelect_with_VARC_only_glyph(self):
+        font = TTFont(self.getpath("varc-short-cff2.otf"), recalcBBoxes=False)
+        font["CFF2"].cff[0].FDSelect.format = 4
+        with self.assertRaisesRegex(ValueError, "CharString for every glyph"):
+            _convertAndReload(font)
+        self.assertEqual(font["CFF2"].cff.major, 2)
+
+    def test_FDSelect_large_FDArray(self):
+        font = self._make_fdselect_font(4, 255)
+        topDict = _convertAndReload(font)["CFF "].cff[0]
+        self.assertEqual(len(topDict.FDArray), 257)
+        self.assertEqual(topDict.FDSelect.gidArray, [0, 0, 255])
+        self.assertIn(topDict.FDSelect.format, (0, 3))
+
+    def test_FDSelect_index_above_255(self):
+        from fontTools.cffLib.CFF2ToCFF import convertCFF2ToCFF
+
+        font = self._make_fdselect_font(4, 256)
+        with self.assertRaisesRegex(ValueError, "FDSelect indices greater than 255"):
+            convertCFF2ToCFF(font)
+
+        cff = font["CFF2"].cff
+        self.assertEqual(cff.major, 2)
+        self.assertEqual(cff[0].FDSelect.format, 4)
+        self.assertEqual(cff[0].FDSelect.gidArray, [0, 0, 256])
 
 
 if __name__ == "__main__":
