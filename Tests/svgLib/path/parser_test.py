@@ -619,3 +619,92 @@ def test_invalid_arc_argument_value():
     cause = e.value.__cause__
     assert isinstance(cause, ValueError)
     assert "Invalid argument for 'sweep-flag' parameter: '-2.0'" in str(cause)
+
+
+@pytest.mark.parametrize(
+    "pathdef, expected",
+    [
+        # the SVG path grammar allows leading zeros in numbers; they must not be
+        # split into separate coordinates
+        (
+            "M 01 02 L 003 004",
+            [
+                ("moveTo", ((1.0, 2.0),)),
+                ("lineTo", ((3.0, 4.0),)),
+                ("endPath", ()),
+            ],
+        ),
+        (
+            "M 00.5 0 L 010 010",
+            [
+                ("moveTo", ((0.5, 0.0),)),
+                ("lineTo", ((10.0, 10.0),)),
+                ("endPath", ()),
+            ],
+        ),
+    ],
+)
+def test_leading_zeros_in_numbers(pathdef, expected):
+    pen = RecordingPen()
+    parse_path(pathdef, pen)
+
+    assert pen.value == expected
+
+
+@pytest.mark.parametrize(
+    "pathdef, expected",
+    [
+        # a decimal point may be followed by no digits, before an optional exponent
+        (
+            "M 1.e2 0 L 2.e2 0",
+            [
+                ("moveTo", ((100.0, 0.0),)),
+                ("lineTo", ((200.0, 0.0),)),
+                ("endPath", ()),
+            ],
+        ),
+        (
+            "M -6.e-5 0 L 1 1",
+            [
+                ("moveTo", ((-6e-05, 0.0),)),
+                ("lineTo", ((1.0, 1.0),)),
+                ("endPath", ()),
+            ],
+        ),
+        (
+            "M 1. 2. L 3. 4.",
+            [
+                ("moveTo", ((1.0, 2.0),)),
+                ("lineTo", ((3.0, 4.0),)),
+                ("endPath", ()),
+            ],
+        ),
+    ],
+)
+def test_number_with_trailing_dot(pathdef, expected):
+    pen = RecordingPen()
+    parse_path(pathdef, pen)
+
+    assert pen.value == expected
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r", "\r\n", "\t", "  "])
+@pytest.mark.parametrize(
+    "pathdef",
+    [
+        "M 0 0 A 5 5 0 {sep}0{sep}1{sep}10 10",
+        "M 0 0 A 5 5 0 0{sep}1{sep}10 10",
+        "M 0 0 A 5 5 0 0 1{sep}10{sep}10",
+    ],
+)
+def test_arc_whitespace_between_arguments(pathdef, separator):
+    # CR and LF are whitespace in the SVG path grammar, so any of these
+    # spellings must parse to the same arc as the space-separated one
+    expected_pen = ArcRecordingPen()
+    parse_path(pathdef.format(sep=" "), expected_pen)
+
+    pen = ArcRecordingPen()
+    parse_path(pathdef.format(sep=separator), pen)
+
+    assert pen.value == expected_pen.value
+    assert pen.value[-1] == ("endPath", ())
