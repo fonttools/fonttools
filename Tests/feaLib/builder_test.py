@@ -1221,6 +1221,34 @@ class BuilderTest(unittest.TestCase):
             "} mark;",
         )
 
+    def test_contextual_mark_base_pos(self):
+        for tail, inputs, lookahead in [
+            (" [b c]", {"acute", "grave"}, [["b", "c"]]),
+            ("'", {"acute", "grave", "cedilla"}, []),
+        ]:
+            with self.subTest(tail=tail):
+                font = self.build(
+                    "markClass [acute grave] <anchor 0 0> @TOP;"
+                    "markClass cedilla <anchor 0 0> @BOTTOM;"
+                    "feature mark {"
+                    "    pos base [a e] <anchor 50 600> mark @TOP' "
+                    f"                  <anchor 50 -100> mark @BOTTOM{tail};"
+                    "} mark;"
+                )
+                gpos = font["GPOS"].table
+                lookups = gpos.LookupList.Lookup
+                (index,) = gpos.FeatureList.FeatureRecord[0].Feature.LookupListIndex
+                chain = lookups[index]
+                self.assertEqual(chain.LookupType, 8)
+                (rule,) = chain.SubTable
+                self.assertEqual(rule.BacktrackCoverage[0].glyphs, ["a", "e"])
+                (coverage,) = rule.InputCoverage
+                self.assertEqual(set(coverage.glyphs), inputs)
+                self.assertEqual([c.glyphs for c in rule.LookAheadCoverage], lookahead)
+                (record,) = rule.PosLookupRecord
+                self.assertEqual(record.SequenceIndex, 0)
+                self.assertEqual(lookups[record.LookupListIndex].LookupType, 4)
+
     def test_mark_base_pos_same_mark_class_twice(self):
         self.assertRaisesRegex(
             FeatureLibError,

@@ -1643,8 +1643,17 @@ class Builder(object):
         )
 
     # GPOS 4
-    def add_mark_base_pos(self, location, bases, marks):
-        builder = self.get_lookup_(location, MarkBasePosBuilder)
+    def add_mark_base_pos(self, location, bases, marks, mark_glyphs=None, suffix=()):
+        if mark_glyphs is None:
+            builder = self.get_lookup_(location, MarkBasePosBuilder)
+        else:
+            if not mark_glyphs or not all(suffix):
+                raise FeatureLibError(
+                    "Empty glyph class in contextual positioning rule", location
+                )
+            chain = self.get_lookup_(location, ChainContextPosBuilder)
+            builder = self.get_chained_lookup_(location, MarkBasePosBuilder)
+            self._add_contextual_rule(chain, [bases], [mark_glyphs], suffix, [builder])
         self.add_marks_(location, builder, marks)
         if not bases:
             raise FeatureLibError("Empty glyph class in positioning rule", location)
