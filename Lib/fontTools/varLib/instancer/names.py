@@ -217,17 +217,20 @@ def _updateNameRecords(varfont, axisValues):
     getName = nametable.getName
     platforms = set((r.platformID, r.platEncID, r.langID) for r in nametable.names)
     for platform in platforms:
-        if not all(getName(i, *platform) for i in (1, 2, elidedNameID)):
-            # Since no family name and subfamily name records were found,
-            # we cannot update this set of name Records.
+        nameRecords = {
+            nameID: getName(nameID, *platform)
+            for nameID in (1, 2, elidedNameID, *axisValueNameIDs)
+        }
+        if not all(nameRecords.values()):
+            # Some fonts only provide records for STAT axis values in a subset
+            # of platforms or languages. We cannot update a platform group
+            # without all of the records needed to construct its style names.
             continue
 
-        subFamilyName = " ".join(
-            getName(n, *platform).toUnicode() for n in ribbiNameIDs
-        )
+        subFamilyName = " ".join(nameRecords[n].toUnicode() for n in ribbiNameIDs)
         if nonRibbiNameIDs:
             typoSubFamilyName = " ".join(
-                getName(n, *platform).toUnicode() for n in axisValueNameIDs
+                nameRecords[n].toUnicode() for n in axisValueNameIDs
             )
         else:
             typoSubFamilyName = None
@@ -236,13 +239,11 @@ def _updateNameRecords(varfont, axisValues):
         # we will use the STAT's elidedFallbackName
         if not typoSubFamilyName and not subFamilyName:
             if elidedNameIsRibbi:
-                subFamilyName = getName(elidedNameID, *platform).toUnicode()
+                subFamilyName = nameRecords[elidedNameID].toUnicode()
             else:
-                typoSubFamilyName = getName(elidedNameID, *platform).toUnicode()
+                typoSubFamilyName = nameRecords[elidedNameID].toUnicode()
 
-        familyNameSuffix = " ".join(
-            getName(n, *platform).toUnicode() for n in nonRibbiNameIDs
-        )
+        familyNameSuffix = " ".join(nameRecords[n].toUnicode() for n in nonRibbiNameIDs)
 
         _updateNameTableStyleRecords(
             varfont,
@@ -306,7 +307,12 @@ def _updateNameTableStyleRecords(
             NameID.TYPOGRAPHIC_FAMILY_NAME,
             NameID.TYPOGRAPHIC_SUBFAMILY_NAME,
         ):
-            nametable.removeNames(nameID=nameID)
+            nametable.removeNames(
+                nameID=nameID,
+                platformID=platformID,
+                platEncID=platEncID,
+                langID=langID,
+            )
 
     newFamilyName = (
         nameIDs.get(NameID.TYPOGRAPHIC_FAMILY_NAME) or nameIDs[NameID.FAMILY_NAME]
