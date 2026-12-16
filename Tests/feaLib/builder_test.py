@@ -967,6 +967,17 @@ class BuilderTest(unittest.TestCase):
         font = self.build('table OS/2 { Vendor "AB"; } OS/2;')
         self.assertEqual(font["OS/2"].achVendID, "AB  ")
 
+    def test_OS2_optical_point_sizes_are_twips(self):
+        # The feature file syntax takes twips, while the OS/2 table module
+        # keeps the optical point sizes in points (see O_S_2f_2.py).
+        font = self.build("table OS/2 { LowerOpSize 120; UpperOpSize 240; } OS/2;")
+        table = font["OS/2"]
+        self.assertEqual(table.usLowerOpticalPointSize, 6)
+        self.assertEqual(table.usUpperOpticalPointSize, 12)
+        data = table.compile(font)
+        self.assertEqual(int.from_bytes(data[-4:-2], "big"), 120)
+        self.assertEqual(int.from_bytes(data[-2:], "big"), 240)
+
     def test_STAT_design_axis_name(self):
         self.assertRaisesRegex(
             FeatureLibError,
