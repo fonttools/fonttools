@@ -41,6 +41,20 @@ class LazyList(UserList):
             self.data[k] = v
         return v
 
+    def __eq__(self, other):
+        if self is other:
+            return True
+        if not isinstance(other, (list, UserList)):
+            return NotImplemented
+        if len(self) != len(other):
+            return False
+        # Iteration would treat an IndexError from a loader as end of input.
+        for i in range(len(self)):
+            a, b = self[i], other[i]
+            if not (a is b or a == b):
+                return False
+        return True
+
     def __add__(self, other):
         if isinstance(other, LazyList):
             other = list(other)
