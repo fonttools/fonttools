@@ -1,8 +1,10 @@
 import logging
 from types import MappingProxyType
 
+from fontTools.misc.transform import DecomposedTransform
 from fontTools.pens.basePen import MissingComponentError
 from fontTools.pens.filterPen import (
+    ContourFilterPen,
     DecomposingFilterPen,
     DecomposingFilterPointPen,
     FilterPointPen,
@@ -69,6 +71,21 @@ def _draw(glyph, pen):
     else:
         # segment pen
         glyph.draw(pen)
+
+
+def test_contour_filter_pen_passes_through_var_components():
+    rec = RecordingPen()
+    pen = ContourFilterPen(rec)
+    transform = DecomposedTransform(translateX=100)
+    location = {"wght": 0.5}
+
+    pen.addVarComponent("a", transform, location)
+    pen.addVarComponent("b", transform, {}, resetUnspecifiedAxes=True)
+
+    assert rec.value == [
+        ("addVarComponent", ("a", transform, location)),
+        ("addVarComponent", ("b", transform, {}), {"resetUnspecifiedAxes": True}),
+    ]
 
 
 def test_filter_point_pen_positional_identifier():

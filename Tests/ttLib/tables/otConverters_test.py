@@ -579,6 +579,32 @@ def _readCFF2Index(data, lazy):
     return conv.read(OTTableReader(deHexStr(data)), TTFont(lazy=lazy), None)
 
 
+@pytest.mark.parametrize("lazy", [False, True])
+def test_CFF2Index_index_protocol(lazy):
+    class Last:
+        def __index__(self):
+            return -1
+
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A 01 02 03 04 05 06 07 08 09"
+    items = _readCFF2Index(data, lazy=lazy)
+    assert items[Last()] == b"\x09"
+    assert items[8] == b"\x09"
+    with pytest.raises(TypeError):
+        items[1.0]
+
+
+def test_lazy_index_search():
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
+    items = _readCFF2Index(data, lazy=True)
+    assert b"\xbb" in items
+    assert callable(items.data[2])  # Membership stopped at the first match.
+    assert items.index(b"\xbb", -3) == 7
+    assert callable(items.data[8])
+    assert items.count(b"\xcc") == 2
+    with pytest.raises(ValueError):
+        items.index(b"\xbb", 2, 7)
+
+
 @pytest.mark.parametrize("lazy", [False, True, None])
 @pytest.mark.parametrize(
     "data, expected",
