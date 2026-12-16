@@ -607,6 +607,20 @@ def test_lazy_index_equality():
     assert eager == _readCFF2Index(data, lazy=True)
 
 
+def test_lazy_index_ordering():
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
+    items = _readCFF2Index(data, lazy=True)
+    larger = _readCFF2Index(data.replace("AA BB", "AA BC", 1), lazy=True)
+
+    assert items < larger
+    assert callable(items.data[2]) and callable(larger.data[2])
+
+    eager = _readCFF2Index(data, lazy=False)
+    assert eager[:-1] < items
+    assert _readCFF2Index(data, lazy=True) <= eager
+    assert _readCFF2Index(data, lazy=True) >= eager
+
+
 def test_lazy_index_search():
     data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
     items = _readCFF2Index(data, lazy=True)
