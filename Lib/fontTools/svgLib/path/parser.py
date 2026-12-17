@@ -28,7 +28,10 @@ FLOAT_RE = re.compile(
     r")"
 )
 BOOL_RE = re.compile("^[01]")
-SEPARATOR_RE = re.compile(f"[, \t]")
+# SVG path data separators: a comma or any whitespace character allowed by the
+# grammar, i.e. space, tab, line feed, carriage return and form feed.
+# https://www.w3.org/TR/SVG/paths.html#PathDataBNF
+SEPARATOR_RE = re.compile(r"[, \t\n\r\f]")
 
 
 def _tokenize_path(pathdef):
