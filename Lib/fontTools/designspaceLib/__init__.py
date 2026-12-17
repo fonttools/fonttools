@@ -50,6 +50,11 @@ XML_LANG = XML_NS + "lang"
 
 def posix(path):
     """Normalize paths using forward slash to work also on Windows."""
+    if isinstance(path, os.PathLike):
+        # Path objects know how to render themselves with forward
+        # slashes, including Windows paths on a POSIX host.
+        as_posix = getattr(path, "as_posix", None)
+        path = as_posix() if callable(as_posix) else os.fspath(path)
     new_path = posixpath.join(*path.split(os.path.sep))
     if path.startswith("/"):
         # The above transformation loses absolute paths
