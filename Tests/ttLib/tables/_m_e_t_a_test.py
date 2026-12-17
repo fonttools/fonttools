@@ -76,6 +76,17 @@ class MetaTableTest(unittest.TestCase):
             [line.strip() for line in xml.splitlines()][1:],
         )
 
+    def test_toXML_empty_data(self):
+        table = table__m_e_t_a()
+        table.data["TEST"] = b""
+        writer = XMLWriter(BytesIO())
+        table.toXML(writer, {"meta": table})
+        xml = writer.file.getvalue().decode("utf-8")
+        self.assertEqual(
+            ['<hexdata tag="TEST">', "</hexdata>"],
+            [line.strip() for line in xml.splitlines()][1:],
+        )
+
     def test_fromXML(self):
         table = table__m_e_t_a()
         for name, attrs, content in parseXML(
