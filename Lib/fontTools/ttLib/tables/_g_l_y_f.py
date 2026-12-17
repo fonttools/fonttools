@@ -1582,6 +1582,31 @@ class Glyph(object):
         """Removes TrueType hinting instructions from the glyph."""
         self.trim(remove_hinting=True, extended=extended)
 
+    def _getComponentInfos(self, glyfTable):
+        # Like GlyphComponent.getComponentInfo() for each component, except
+        # that components using point matching (no x/y offsets, see #1832)
+        # are converted to the equivalent offset: the pen protocol cannot
+        # represent point matching, but the matched points must coincide.
+        infos = []
+        allCoords = None
+        for component in self.components:
+            if not hasattr(component, "firstPt"):
+                infos.append(component.getComponentInfo())
+                continue
+            if allCoords is None:
+                allCoords = self.getCoordinates(glyfTable)[0]
+            if hasattr(component, "transform"):
+                [[xx, xy], [yx, yy]] = component.transform
+            else:
+                xx, xy, yx, yy = 1, 0, 0, 1
+            compCoords = glyfTable[component.glyphName].getCoordinates(glyfTable)[0]
+            x2, y2 = compCoords[component.secondPt]
+            x1, y1 = allCoords[component.firstPt]
+            dx = x1 - (xx * x2 + yx * y2)
+            dy = y1 - (xy * x2 + yy * y2)
+            infos.append((component.glyphName, (xx, xy, yx, yy, dx, dy)))
+        return infos
+
     def draw(self, pen, glyfTable, offset=0):
         """Draws the glyph using the supplied pen object.
 
@@ -1593,8 +1618,7 @@ class Glyph(object):
         """
 
         if self.isComposite():
-            for component in self.components:
-                glyphName, transform = component.getComponentInfo()
+            for glyphName, transform in self._getComponentInfos(glyfTable):
                 pen.addComponent(glyphName, transform)
             return
 
@@ -1695,8 +1719,7 @@ class Glyph(object):
         """
 
         if self.isComposite():
-            for component in self.components:
-                glyphName, transform = component.getComponentInfo()
+            for glyphName, transform in self._getComponentInfos(glyfTable):
                 pen.addComponent(glyphName, transform)
             return
 
