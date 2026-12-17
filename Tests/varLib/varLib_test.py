@@ -10,6 +10,7 @@ from fontTools.varLib import (
     load_designspace,
     _add_COLR,
     _add_avar,
+    _add_fvar,
     addGSUBFeatureVariations,
 )
 from fontTools.varLib.errors import VarLibValidationError
@@ -24,6 +25,7 @@ from fontTools.designspaceLib import (
     DesignSpaceDocumentError,
     DesignSpaceDocument,
     AxisDescriptor,
+    InstanceDescriptor,
     SourceDescriptor,
 )
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -99,6 +101,76 @@ def test_varlib_avar_rejects_conflicting_duplicate_axis_map_input():
             mappings=[],
             axisTags=[axis.tag],
         )
+
+
+def _make_fvar_test_font():
+    font = TTFont()
+    font["name"] = newTable("name")
+    font["name"].names = []
+    for nameID, string in [
+        (1, "Test Family"),
+        (2, "Regular"),
+        (6, "TestFamily-Regular"),
+        (16, "Test Family"),
+        (17, "Regular"),
+    ]:
+        font["name"].setName(string, nameID, 3, 1, 0x409)
+        font["name"].setName(string, nameID, 1, 0, 0)
+    return font
+
+
+def _make_fvar_test_axis():
+    return AxisDescriptor(
+        name="weight",
+        tag="wght",
+        minimum=100,
+        default=400,
+        maximum=900,
+        labelNames={"en": "Weight"},
+    )
+
+
+def _make_fvar_test_instance(styleName, postScriptFontName, weight):
+    instance = InstanceDescriptor()
+    instance.familyName = "Test Family"
+    instance.styleName = styleName
+    instance.postScriptFontName = postScriptFontName
+    instance.location = {"weight": weight}
+    return instance
+
+
+def test_varlib_fvar_default_instance_reuses_nameid_6():
+    """The fvar instance at the default location must use name ID 6 for its
+    PostScript name when it matches the existing name ID 6 record, instead
+    of duplicating the same string under a new name ID above 255."""
+    axis = _make_fvar_test_axis()
+    axes = OrderedDict([(axis.name, axis)])
+    instances = [
+        _make_fvar_test_instance("Regular", "TestFamily-Regular", 400),
+        _make_fvar_test_instance("Bold", "TestFamily-Bold", 700),
+    ]
+
+    fvar = _add_fvar(_make_fvar_test_font(), axes, instances)
+
+    default, bold = fvar.instances
+    assert default.subfamilyNameID in (2, 17)
+    assert default.postscriptNameID == 6
+    assert bold.postscriptNameID > 255
+
+
+def test_varlib_fvar_default_instance_with_other_psname_gets_new_nameid():
+    """A default-location instance whose PostScript name differs from the
+    name ID 6 record must not reuse name ID 6."""
+    axis = _make_fvar_test_axis()
+    axes = OrderedDict([(axis.name, axis)])
+    instances = [
+        _make_fvar_test_instance("Regular", "TestFamily-RegularAlt", 400),
+    ]
+
+    fvar = _add_fvar(_make_fvar_test_font(), axes, instances)
+
+    (default,) = fvar.instances
+    assert default.postscriptNameID > 255
 
 
 def test_varlib_build_conflicting_default_map_raises_designspace_error():
