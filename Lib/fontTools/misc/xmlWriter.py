@@ -226,6 +226,9 @@ def escape8bit(data):
 
     def escapechar(c):
         n = ord(c)
+        if n in ILLEGAL_XML_CHARS:
+            # No valid XML representation exists for these (see #3699).
+            return REPLACEMENT
         if 32 <= n <= 127 and c not in "<&>":
             return c
         else:

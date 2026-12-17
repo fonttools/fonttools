@@ -127,6 +127,12 @@ class TestXMLWriter(unittest.TestCase):
         self.assertEqual(expected, writer.stringifyattrs(attr="0"))
         self.assertEqual(expected, writer.stringifyattrs(attr="0"))
 
+    def test_write8bit_illegal_xml_chars(self):
+        # https://github.com/fonttools/fonttools/issues/3699
+        writer = XMLWriter(BytesIO())
+        writer.write8bit(b"A\x00\x1fB\xff")
+        self.assertEqual(HEADER + b"A??B&#255;", writer.file.getvalue())
+
     def test_carriage_return_escaped(self):
         writer = XMLWriter(BytesIO())
         writer.write("two lines\r\nseparated by Windows line endings")
