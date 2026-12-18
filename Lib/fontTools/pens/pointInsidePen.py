@@ -117,8 +117,7 @@ class PointInsidePen(BasePen):
         cy = (y2 - dy) * 3.0
         by = (y3 - y2) * 3.0 - cy
         ay = y4 - dy - cy - by
-        solutions = sorted(solveCubic(ay, by, cy, dy - y))
-        solutions = [t for t in solutions if -0.0 <= t <= 1.0]
+        solutions = sorted({t for t in solveCubic(ay, by, cy, dy - y) if 0 <= t <= 1})
         if not solutions:
             return
 
@@ -127,40 +126,22 @@ class PointInsidePen(BasePen):
         bx = (x3 - x2) * 3.0 - cx
         ax = x4 - dx - cx - bx
 
+        # solveCubic rounds roots, so a tangent can have a nonzero slope at
+        # the returned t. Check which side of the ray each interval is on.
+        # At endpoints use the same half-open convention as _lineTo.
         above = y1 >= y
-        lastT = None
-        for t in solutions:
-            if t == lastT:
-                continue
-            lastT = t
-            t2 = t * t
-            t3 = t2 * t
-
-            direction = 3 * ay * t2 + 2 * by * t + cy
-            incomingGoingUp = outgoingGoingUp = direction > 0.0
-            if direction == 0.0:
-                direction = 6 * ay * t + 2 * by
-                outgoingGoingUp = direction > 0.0
-                incomingGoingUp = not outgoingGoingUp
-                if direction == 0.0:
-                    direction = ay
-                    incomingGoingUp = outgoingGoingUp = direction > 0.0
-
-            xt = ax * t3 + bx * t2 + cx * t + dx
-            if xt < x:
-                continue
-
-            if t in (0.0, -0.0):
-                if not outgoingGoingUp:
-                    self._addIntersection(outgoingGoingUp)
-            elif t == 1.0:
-                if incomingGoingUp:
-                    self._addIntersection(incomingGoingUp)
+        for i, t in enumerate(solutions):
+            if i + 1 < len(solutions):
+                mid = (t + solutions[i + 1]) / 2
+                nextAbove = ((ay * mid + by) * mid + cy) * mid >= y - dy
             else:
-                if incomingGoingUp == outgoingGoingUp:
-                    self._addIntersection(outgoingGoingUp)
-                # else:
-                #   we're not really intersecting, merely touching
+                nextAbove = y4 >= y
+            if above == nextAbove:
+                continue
+            above = nextAbove
+            xt = ((ax * t + bx) * t + cx) * t + dx
+            if xt >= x:
+                self._addIntersection(above)
 
     def _qCurveToOne_unfinished(self, bcp, point):
         # XXX need to finish this, for now doing it through a cubic

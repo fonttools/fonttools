@@ -42,6 +42,40 @@ class PointInsidePenTest(unittest.TestCase):
             self.render(draw_curves, even_odd=False),
         )
 
+    def test_cubic_tangent_and_crossing(self):
+        # x(t) = 3t, y(t) = (3t - 1)**2 * (2 - 3t). The curve touches
+        # y = 0 at x = 1, then crosses it at x = 2.
+        for even_odd in (False, True):
+            for x, inside in [(-1, False), (0.5, True), (1.5, True), (2.5, False)]:
+                with self.subTest(x=x, even_odd=even_odd):
+                    pen = PointInsidePen(None, (x, 0), even_odd)
+                    pen.moveTo((0, 2))
+                    pen.curveTo((1, -3), (2, 4), (3, -4))
+                    pen.lineTo((0, -4))
+                    pen.closePath()
+                    self.assertEqual(pen.getResult(), inside)
+                    if not even_odd:
+                        self.assertEqual(pen.getWinding(), -1 if inside else 0)
+
+    def test_cubic_stationary_crossing(self):
+        # y(t) = (2t - 1)**3 crosses the ray despite a horizontal tangent.
+        pen = PointInsidePen(None, (1, 0))
+        pen.moveTo((0, -1))
+        pen.curveTo((1, 1), (2, -1), (3, 1))
+        pen.lineTo((0, 1))
+        pen.closePath()
+        self.assertEqual(pen.getWinding(), 1)
+
+    def test_cubic_crossing_behind_ray(self):
+        # The crossings at x = 6 and x = 9 cancel. The one at x = 3
+        # changes the side of the curve but is behind the ray's origin.
+        pen = PointInsidePen(None, (4, 0))
+        pen.moveTo((0, -18))
+        pen.curveTo((4, 26), (8, -26), (12, 18))
+        pen.lineTo((0, 18))
+        pen.closePath()
+        self.assertEqual(pen.getWinding(), 0)
+
     def test_qCurve(self):
         def draw_qCurves(pen):
             pen.moveTo((0, 0))
