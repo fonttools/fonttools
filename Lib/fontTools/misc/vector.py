@@ -1,3 +1,4 @@
+from collections import UserList
 from numbers import Number
 import math
 import operator
@@ -81,6 +82,9 @@ class Vector(tuple):
         if isinstance(other, list):
             # bw compat Vector([1, 2, 3]) == [1, 2, 3]
             other = tuple(other)
+        elif isinstance(other, UserList):
+            # Let LazyList stop decoding at the first mismatch.
+            return other == list(self)
         return super().__eq__(other)
 
     def __ne__(self, other):
