@@ -134,6 +134,24 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 last_pd = pd
             pds.append(pd)
         num_masters = len(pds)
+        # The loop below walks the default font's keys only, so a blend
+        # key set only in another master would be dropped. Fill in the
+        # default font's value for such keys first, where the key has a
+        # default, so they blend as if it had been set explicitly.
+        for pd in pds[1:]:
+            for key in pd.rawDict:
+                if key in private_dict.rawDict or key not in pd_blend_fields:
+                    continue
+                if isinstance(pd.rawDict[key], list):
+                    continue
+                try:
+                    # Read the default directly: getattr() would cache
+                    # it as an attribute on the real PrivateDict, and
+                    # the compiler would then read that cached scalar
+                    # instead of the blended value put in rawDict.
+                    private_dict.rawDict[key] = private_dict.defaults[key]
+                except (KeyError, AttributeError):
+                    pass
         for key, value in private_dict.rawDict.items():
             dataList = []
             if key not in pd_blend_fields:
@@ -184,7 +202,29 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                 if not any_points_differ:
                     dataList = [data[0] for data in dataList]
             else:
-                values = [pd.rawDict[key] for pd in pds]
+                # A master that omits a scalar key means its default
+                # value, which PrivateDict already knows; only keys
+                # with no default are skipped, with a warning.
+                values = []
+                missing = False
+                for pd in pds:
+                    if key in pd.rawDict:
+                        values.append(pd.rawDict[key])
+                        continue
+                    try:
+                        # Same as above: do not let getattr() cache the
+                        # default as an attribute on a real PrivateDict.
+                        values.append(pd.defaults[key])
+                    except (KeyError, AttributeError):
+                        missing = True
+                        break
+                if missing:
+                    print(
+                        "Warning: {key} in default font Private dict is "
+                        "missing from another font, and was "
+                        "discarded.".format(key=key)
+                    )
+                    continue
                 if not allEqual(values):
                     dataList = sub_model.getDeltas(values)
                 else:
