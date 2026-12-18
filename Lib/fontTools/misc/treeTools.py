@@ -1,7 +1,5 @@
 """Generic tools for working with trees."""
 
-from math import ceil, log
-
 
 def build_n_ary_tree(leaves, n):
     """Build N-ary tree from sequence of leaf nodes.
@@ -14,7 +12,11 @@ def build_n_ary_tree(leaves, n):
 
     assert n > 1
 
-    depth = ceil(log(len(leaves), n))
+    depth = 0
+    capacity = 1
+    while capacity < len(leaves):
+        capacity *= n
+        depth += 1
 
     if depth <= 1:
         return list(leaves)
