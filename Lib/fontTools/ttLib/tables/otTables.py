@@ -1130,7 +1130,8 @@ class VarIdxMap(DeltaSetIndexMap):
         assert (rawTable["EntryFormat"] & 0xFFC0) == 0
         glyphOrder = font.getGlyphOrder()
         mapList = rawTable["mapping"]
-        mapList.extend([mapList[-1]] * (len(glyphOrder) - len(mapList)))
+        if mapList:
+            mapList.extend([mapList[-1]] * (len(glyphOrder) - len(mapList)))
         self.mapping = dict(zip(glyphOrder, mapList))
         # Format is derived from the mapping size in preWrite; don't keep it around
         # so it isn't emitted to TTX (matching Coverage/ClassDef, and keeping the
@@ -1142,10 +1143,13 @@ class VarIdxMap(DeltaSetIndexMap):
         if mapping is None:
             mapping = self.mapping = {}
 
-        glyphOrder = font.getGlyphOrder()
-        mapping = [mapping[g] for g in glyphOrder]
-        while len(mapping) > 1 and mapping[-2] == mapping[-1]:
-            del mapping[-1]
+        if mapping:
+            glyphOrder = font.getGlyphOrder()
+            mapping = [mapping[g] for g in glyphOrder]
+            while len(mapping) > 1 and mapping[-2] == mapping[-1]:
+                del mapping[-1]
+        else:
+            mapping = []
 
         self.Format = 1 if len(mapping) > 0xFFFF else 0
         rawTable = {"mapping": mapping}
