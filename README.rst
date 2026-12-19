@@ -277,7 +277,7 @@ Jushuanghui Li, Liang Hai, lkjsxc, Peter Lofting, Cosimo Lupo, lvuping, Olli Mei
 Dave Opstad, oxura, Laurence Penney,
 Roozbeh Pournader, Uday Raj, Garret Rieger, Read Roberts, Colin Rofls, Guido van Rossum,
 Just van Rossum, SAY-5, Frederico Schardong, Andreas Seidel, Georg Seifert, Chris Simpkins, snowyukitty, Ruturaj Sonkamble, Miguel Sousa,
-spicysharkco, sulaimwn, Adam Twardoch, Adrien Tétar, Vitaly Volkov, Paul Wise, Xie Huanyi.
+spicysharkco, sulaimwn, Adam Twardoch, Adrien Tétar, Vitaly Volkov, Paul Wise, Xie Huanyi, yhq777.
 
 Copyrights
 ~~~~~~~~~~
