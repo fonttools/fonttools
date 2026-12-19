@@ -3,10 +3,12 @@
 # Google Author(s): Behdad Esfahbod, Roozbeh Pournader
 
 from fontTools import ttLib
+from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib.tables.DefaultTable import DefaultTable
 from fontTools.ttLib.tables import otTables
 from fontTools.merge.base import add_method, mergeObjects
 from fontTools.merge.util import *
+import copy
 import logging
 
 log = logging.getLogger("fontTools.merge")
@@ -529,6 +531,96 @@ def layoutPreMerge(font):
             scriptList.mapFeatures(featureMap)
 
     # TODO FeatureParams nameIDs
+
+
+def _markBaseOutline(glyph, glyphSet, glyf):
+    if glyf is not None:
+        # getCoordinates also resolves point-matched composite components.
+        coords, ends, flags = glyf[glyph.name].getCoordinates(glyf)
+        if coords:
+            return tuple(coords), tuple(ends), bytes(flags)
+    else:
+        pen = DecomposingRecordingPen(glyphSet)
+        glyph.draw(pen)
+        if pen.value:
+            return tuple(pen.value)
+
+
+def _equivalentMarkBases(font, duplicates, covered):
+    # A glyph that represents more than one original cmap glyph can have
+    # different anchors for those aliases; leave it in its own font.
+    originals = {}
+    for substitutions in duplicates:
+        for original, renamed in substitutions.items():
+            for glyph in (original, renamed):
+                if originals.setdefault(glyph, original) != original:
+                    originals[glyph] = None
+    groups = {}
+    for glyph, original in originals.items():
+        if original is not None:
+            groups.setdefault(original, []).append(glyph)
+
+    glyphSet = font.getGlyphSet()
+    glyf = None if "CFF " in font else (font.get("GLYF") or font.get("glyf"))
+    equivalents = {}
+    for group in groups.values():
+        if len(group) < 2 or covered.isdisjoint(group):
+            continue
+        byShape = {}
+        for name in group:
+            glyph = glyphSet[name]
+            outline = _markBaseOutline(glyph, glyphSet, glyf)
+            if outline is not None:
+                key = (glyph.width, glyph.lsb, glyph.height, glyph.tsb, outline)
+                byShape.setdefault(key, []).append(name)
+        for same in byShape.values():
+            if len(same) > 1:
+                equivalents.update((name, same) for name in same)
+    return equivalents
+
+
+def shareMarkBaseAnchors(font, duplicateGlyphsPerFont):
+    """Preserve mark positioning when locl selects an identical copy of a base."""
+    if "GPOS" not in font or "fvar" in font or not any(duplicateGlyphsPerFont):
+        return
+    if ("hmtx" not in font and "HMTX" not in font) or not any(
+        tag in font for tag in ("glyf", "GLYF", "CFF ")
+    ):
+        return
+    _, _, lookups = _get_layout_lists(font["GPOS"])
+    if not lookups:
+        return
+    subtables = []
+    for lookup in lookups.Lookup:
+        if lookup is None:
+            continue
+        for subtable in lookup.SubTable:
+            subtable = getattr(subtable, "ExtSubTable", subtable)
+            if isinstance(subtable, otTables.MarkBasePos):
+                subtables.append(subtable)
+    if not subtables:
+        return
+
+    covered = {g for subtable in subtables for g in subtable.BaseCoverage.glyphs}
+    equivalents = _equivalentMarkBases(font, duplicateGlyphsPerFont, covered)
+    glyphIDs = font.getReverseGlyphMap()
+    for subtable in subtables:
+        coverage = subtable.BaseCoverage.glyphs
+        records = subtable.BaseArray.BaseRecord
+        bases = dict(zip(coverage, records))
+        for base, record in zip(coverage, records):
+            # Point indices and device adjustments can be specific to one font.
+            if any(a is not None and a.Format != 1 for a in record.BaseAnchor):
+                continue
+            for other in equivalents.get(base, ()):
+                if other not in bases:
+                    # Tools such as scale_upem edit anchors in place.
+                    bases[other] = copy.deepcopy(record)
+        if len(bases) > len(coverage):
+            ordered = sorted(bases, key=glyphIDs.__getitem__)
+            subtable.BaseCoverage.glyphs = ordered
+            subtable.BaseArray.BaseRecord = [bases[g] for g in ordered]
+            subtable.BaseArray.BaseCount = len(ordered)
 
 
 def layoutPostMerge(font):

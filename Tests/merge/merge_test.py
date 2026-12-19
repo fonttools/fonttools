@@ -3,10 +3,12 @@ import itertools
 from fontTools import ttLib
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.beyond64k import upper_tables
+from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.fontBuilder import FontBuilder
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.merge import Merger, Options, main as merge_main
 from fontTools.otlLib.builder import buildMathTable
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 import difflib
 import os
 import re
@@ -929,6 +931,113 @@ def test_merge_MATH():
         r.VariantGlyph
         for r in variants.HorizGlyphConstruction[0].MathGlyphVariantRecord
     ] == ["minus"]
+
+
+def _mark_base_font(script, *, add_mark=False, alternate=False):
+    cmap = {0x72: "r", 0x6C: "l", 0x77: "w"}
+    if add_mark:
+        cmap[0x325] = "ringbelow"
+    names = [".notdef", *cmap.values()]
+    glyphs = {name: Glyph() for name in names}
+    metrics = {name: (0 if name == "ringbelow" else 400, 0) for name in names}
+    for name in ("r", "l", "w"):
+        pen = TTGlyphPen(None)
+        pen.moveTo((0, 0))
+        pen.lineTo((110 if alternate and name == "l" else 100, 0))
+        pen.lineTo((0, 200))
+        pen.closePath()
+        glyphs[name] = pen.glyph()
+    if alternate:
+        metrics["w"] = (500, 0)
+
+    fb = FontBuilder(unitsPerEm=1000)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap(cmap)
+    fb.setupGlyf(glyphs)
+    fb.setupHorizontalMetrics(metrics)
+    fb.setupHorizontalHeader()
+    fb.setupNameTable({"familyName": "MarkBase", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    features = f"languagesystem {script} dflt; feature ccmp {{ sub r by r; }} ccmp;"
+    if add_mark:
+        features += """
+            markClass ringbelow <anchor 2 0> @below;
+            feature mark {
+                pos base r <anchor 126 0> mark @below;
+                pos base l <anchor 129 0> mark @below;
+                pos base w <anchor 160 0> mark @below;
+            } mark;
+        """
+    addOpenTypeFeaturesFromString(fb.font, features)
+    return _compile(fb.font)
+
+
+@pytest.fixture(params=[False, True])
+def mark_base_fonts(request):
+    # In issue #3407 Latin locl chooses a different copy of the same base
+    # depending on which of the first two fonts provides Latin layout.
+    fonts = [_mark_base_font("taml"), _mark_base_font("latn", alternate=True)]
+    if request.param:
+        fonts.reverse()
+    return [*fonts, _mark_base_font("latn", add_mark=True)], request.param
+
+
+@pytest.fixture
+def merged_mark_bases(mark_base_fonts):
+    fonts, reverse_order = mark_base_fonts
+    return _merge_and_recompile(fonts), reverse_order
+
+
+def test_merge_mark_anchors_for_duplicate_bases(merged_mark_bases):
+    font, reverse_order = merged_mark_bases
+    subtable = font["GPOS"].table.LookupList.Lookup[0].SubTable[0]
+    assert subtable.MarkCoverage.glyphs == ["ringbelow"]
+    anchor = subtable.MarkArray.MarkRecord[0].MarkAnchor
+    assert (anchor.XCoordinate, anchor.YCoordinate) == (2, 0)
+    anchors = {
+        name: (record.BaseAnchor[0].XCoordinate, record.BaseAnchor[0].YCoordinate)
+        for name, record in zip(
+            subtable.BaseCoverage.glyphs, subtable.BaseArray.BaseRecord
+        )
+    }
+    assert {anchors[name] for name in ("r", "r.1", "r.2")} == {(126, 0)}
+    for name, x in (("l", 129), ("w", 160)):
+        matching = name + ".1" if reverse_order else name
+        different = name if reverse_order else name + ".1"
+        assert anchors[matching] == anchors[name + ".2"] == (x, 0)
+        assert different not in anchors
+
+
+def test_merge_mark_anchors_for_duplicate_bases_not_shared(mark_base_fonts):
+    # Use the merger's own result: saving and reloading it would give every
+    # glyph separate anchor objects even if the merger shared them.
+    fonts, _ = mark_base_fonts
+    font = Merger().merge(fonts)
+    subtable = font["GPOS"].table.LookupList.Lookup[0].SubTable[0]
+    anchors = {
+        name: record.BaseAnchor[0]
+        for name, record in zip(
+            subtable.BaseCoverage.glyphs, subtable.BaseArray.BaseRecord
+        )
+    }
+    for name, other in itertools.combinations(anchors, 2):
+        assert anchors[name] is not anchors[other]
+    scale_upem(font, 2000)
+    assert {anchors[name].XCoordinate for name in ("r", "r.1", "r.2")} == {252}
+
+
+def test_merge_mark_anchors_for_duplicate_bases_shaping(merged_mark_bases):
+    hb = pytest.importorskip("uharfbuzz")
+    font, _ = merged_mark_bases
+    buf = hb.Buffer()
+    buf.add_str("r\u0325")
+    buf.guess_segment_properties()
+    hb.shape(hb.Font(hb.Face(_compile(font).getvalue())), buf)
+    assert [(p.x_advance, p.x_offset, p.y_offset) for p in buf.glyph_positions] == [
+        (400, 0, 0),
+        (0, -276, 0),
+    ]
 
 
 def _make_fontfile_with_mark_filtering_set(
