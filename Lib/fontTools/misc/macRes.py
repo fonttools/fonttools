@@ -98,6 +98,8 @@ class ResourceReader(MutableMapping):
         absTypeListOffset = self.absTypeListOffset
         numTypesData = self._read(2, absTypeListOffset)
         (self.numTypes,) = struct.unpack(">H", numTypesData)
+        if self.numTypes == 0xFFFF:
+            return
         absTypeListOffset2 = absTypeListOffset + 2
         for i in range(self.numTypes + 1):
             resTypeItemOffset = absTypeListOffset2 + ResourceTypeItemSize * i
@@ -213,7 +215,7 @@ class Resource(object):
         absDataOffset = reader.dataOffset + self.dataOffset
         (dataLength,) = struct.unpack(">L", reader._read(4, absDataOffset))
         self.data = reader._read(dataLength)
-        if self.nameOffset == -1:
+        if self.nameOffset == 0xFFFF:
             return
         absNameOffset = reader.absNameListOffset + self.nameOffset
         (nameLength,) = struct.unpack("B", reader._read(1, absNameOffset))
@@ -252,7 +254,7 @@ ResourceTypeItemSize = sstruct.calcsize(ResourceTypeItem)
 ResourceRefItem = """
 		> # big endian
 		id:                h
-		nameOffset:        h
+		nameOffset:        H
 		attr:              B
 		dataOffset:        3s
 		reserved:          L
