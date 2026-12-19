@@ -798,6 +798,32 @@ def test_merge_OS2_mixed_versions(v1, v2):
     assert merged["OS/2"].version == max(v1, v2)
 
 
+@pytest.mark.parametrize(
+    "v1, fsType1, v2, fsType2, expected",
+    [
+        (4, 4, 4, 8, 4),
+        (4, 8, 4, 4, 4),
+        (4, 2, 4, 8, 2),
+        (4, 0x0100, 4, 4, 0x0104),
+        (4, 0x0200, 4, 8, 0x0208),
+        (4, 0, 4, 0, 0),
+        (0, 0x0306, 0, 0, 4),
+        (1, 0x030C, 1, 0, 8),
+        (2, 12, 2, 0, 8),
+        (1, 0x010C, 5, 0x0208, 0x0208),
+        (2, 0x0108, 4, 0x0204, 0x0304),
+    ],
+)
+def test_merge_OS2_fsType(v1, fsType1, v2, fsType2, expected):
+    fontfiles = [
+        _make_fontfile_with_OS2(version=v1, fsType=fsType1),
+        _make_fontfile_with_OS2(version=v2, fsType=fsType2),
+    ]
+    table = _merge_and_recompile(fontfiles)["OS/2"]
+    assert table.version == max(v1, v2)
+    assert table.fsType == expected
+
+
 def test_merge_keeps_compact_tables_below_glyph_limit():
     fontfiles = [
         _make_fontfile_with_glyphs(0xE000, 10),

@@ -107,39 +107,17 @@ ttLib.getTableClass("vhea").mergeMap = {
 }
 ttLib.getTableClass("VHEA").mergeMap = ttLib.getTableClass("vhea").mergeMap
 
-os2FsTypeMergeBitMap = {
-    "size": 16,
-    "*": lambda bit: 0,
-    1: bitwise_or,  # no embedding permitted
-    2: bitwise_and,  # allow previewing and printing documents
-    3: bitwise_and,  # allow editing documents
-    8: bitwise_or,  # no subsetting permitted
-    9: bitwise_or,  # no embedding of outlines permitted
-}
-
 
 def mergeOs2FsType(lst):
-    lst = list(lst)
-    if all(item == 0 for item in lst):
-        return 0
-
-    # Compute least restrictive logic for each fsType value
-    for i in range(len(lst)):
-        # unset bit 1 (no embedding permitted) if either bit 2 or 3 is set
-        if lst[i] & 0x000C:
-            lst[i] &= ~0x0002
-        # set bit 2 (allow previewing) if bit 3 is set (allow editing)
-        elif lst[i] & 0x0008:
-            lst[i] |= 0x0004
-        # set bits 2 and 3 if everything is allowed
-        elif lst[i] == 0:
-            lst[i] = 0x000C
-
-    fsType = mergeBits(os2FsTypeMergeBitMap)(lst)
-    # unset bits 2 and 3 if bit 1 is set (some font is "no embedding")
-    if fsType & 0x0002:
-        fsType &= ~0x000C
-    return fsType
+    permission = 0
+    flags = 0
+    for value in lst:
+        # In versions 0 to 2, the least restrictive bit set in a source wins.
+        usage = next((bit for bit in (0x0008, 0x0004, 0x0002) if value & bit), 0)
+        if usage and (not permission or usage < permission):
+            permission = usage
+        flags |= value & 0x0300
+    return permission | flags
 
 
 ttLib.getTableClass("OS/2").mergeMap = {
@@ -147,7 +125,7 @@ ttLib.getTableClass("OS/2").mergeMap = {
     "tableTag": equal,
     "version": max,
     "xAvgCharWidth": first,  # Will be recalculated at the end on the merged font
-    "fsType": mergeOs2FsType,  # Will be overwritten
+    "fsType": NotImplemented,  # Merged below using each source table's version
     "panose": first,  # FIXME: should really be the first Latin font
     "ulUnicodeRange1": bitwise_or,
     "ulUnicodeRange2": bitwise_or,
@@ -178,15 +156,10 @@ ttLib.getTableClass("OS/2").mergeMap = {
 @add_method(ttLib.getTableClass("OS/2"))
 def merge(self, m, tables):
     DefaultTable.merge(self, m, tables)
-    if self.version < 2:
-        # bits 8 and 9 are reserved and should be set to zero
-        self.fsType &= ~0x0300
-    if self.version >= 3:
-        # Only one of bits 1, 2, and 3 may be set. We already take
-        # care of bit 1 implications in mergeOs2FsType. So unset
-        # bit 2 if bit 3 is already set.
-        if self.fsType & 0x0008:
-            self.fsType &= ~0x0004
+    self.fsType = mergeOs2FsType(
+        table.fsType if table.version >= 2 else table.fsType & 0x000F
+        for table in tables
+    )
     return self
 
 
