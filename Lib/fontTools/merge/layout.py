@@ -8,6 +8,7 @@ from fontTools.ttLib.tables.DefaultTable import DefaultTable
 from fontTools.ttLib.tables import otTables
 from fontTools.merge.base import add_method, mergeObjects
 from fontTools.merge.util import *
+import copy
 import logging
 
 log = logging.getLogger("fontTools.merge")
@@ -612,7 +613,9 @@ def shareMarkBaseAnchors(font, duplicateGlyphsPerFont):
             if any(a is not None and a.Format != 1 for a in record.BaseAnchor):
                 continue
             for other in equivalents.get(base, ()):
-                bases.setdefault(other, record)
+                if other not in bases:
+                    # Tools such as scale_upem edit anchors in place.
+                    bases[other] = copy.deepcopy(record)
         if len(bases) > len(coverage):
             ordered = sorted(bases, key=glyphIDs.__getitem__)
             subtable.BaseCoverage.glyphs = ordered

@@ -3,6 +3,7 @@ import itertools
 from fontTools import ttLib
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.beyond64k import upper_tables
+from fontTools.ttLib.scaleUpem import scale_upem
 from fontTools.fontBuilder import FontBuilder
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.merge import Merger, Options, main as merge_main
@@ -973,14 +974,19 @@ def _mark_base_font(script, *, add_mark=False, alternate=False):
 
 
 @pytest.fixture(params=[False, True])
-def merged_mark_bases(request):
+def mark_base_fonts(request):
     # In issue #3407 Latin locl chooses a different copy of the same base
     # depending on which of the first two fonts provides Latin layout.
     fonts = [_mark_base_font("taml"), _mark_base_font("latn", alternate=True)]
     if request.param:
         fonts.reverse()
-    font = _merge_and_recompile([*fonts, _mark_base_font("latn", add_mark=True)])
-    return font, request.param
+    return [*fonts, _mark_base_font("latn", add_mark=True)], request.param
+
+
+@pytest.fixture
+def merged_mark_bases(mark_base_fonts):
+    fonts, reverse_order = mark_base_fonts
+    return _merge_and_recompile(fonts), reverse_order
 
 
 def test_merge_mark_anchors_for_duplicate_bases(merged_mark_bases):
@@ -1001,6 +1007,24 @@ def test_merge_mark_anchors_for_duplicate_bases(merged_mark_bases):
         different = name if reverse_order else name + ".1"
         assert anchors[matching] == anchors[name + ".2"] == (x, 0)
         assert different not in anchors
+
+
+def test_merge_mark_anchors_for_duplicate_bases_not_shared(mark_base_fonts):
+    # Use the merger's own result: saving and reloading it would give every
+    # glyph separate anchor objects even if the merger shared them.
+    fonts, _ = mark_base_fonts
+    font = Merger().merge(fonts)
+    subtable = font["GPOS"].table.LookupList.Lookup[0].SubTable[0]
+    anchors = {
+        name: record.BaseAnchor[0]
+        for name, record in zip(
+            subtable.BaseCoverage.glyphs, subtable.BaseArray.BaseRecord
+        )
+    }
+    for name, other in itertools.combinations(anchors, 2):
+        assert anchors[name] is not anchors[other]
+    scale_upem(font, 2000)
+    assert {anchors[name].XCoordinate for name in ("r", "r.1", "r.2")} == {252}
 
 
 def test_merge_mark_anchors_for_duplicate_bases_shaping(merged_mark_bases):
