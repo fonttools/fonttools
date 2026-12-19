@@ -1068,9 +1068,11 @@ class Builder(object):
         has_any_variations = False
         # Sort out which lookups to build, gather their indices
         for (_, _, feature_tag), variations in self.feature_variations_.items():
-            feature_vars[feature_tag] = []
+            feature_vars.setdefault(feature_tag, [])
             for conditionset, builders in variations.items():
-                raw_conditionset = self.conditionsets_[conditionset]
+                raw_conditionset = (
+                    {} if conditionset == "NULL" else self.conditionsets_[conditionset]
+                )
                 indices = []
                 for b in builders:
                     if b.table != table_tag:

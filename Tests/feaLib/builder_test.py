@@ -1563,6 +1563,47 @@ class BuilderTest(unittest.TestCase):
         ):
             addOpenTypeFeaturesFromString(font, features)
 
+    def test_variation_multiple_scripts_and_null_conditionset(self):
+        features = """
+            languagesystem DFLT dflt;
+            languagesystem latn dflt;
+            languagesystem cyrl dflt;
+
+            conditionset bold1 {
+                wght 700 800;
+            } bold1;
+
+            conditionset bold2 {
+                wght 800 900;
+            } bold2;
+
+            variation rvrn bold1 {
+                script latn;
+                sub a by b;
+            } rvrn;
+
+            variation rvrn bold2 {
+                script cyrl;
+                sub c by d;
+            } rvrn;
+
+            variation rvrn NULL {
+                script latn;
+                sub e by f;
+            } rvrn;
+        """
+        font = makeTTFont()
+        font["name"] = newTable("name")
+        addFvar(font, [("wght", 400, 400, 900, "Weight")], [])
+
+        addOpenTypeFeaturesFromString(font, features)
+        fv_records = font.tables["GSUB"].table.FeatureVariations.FeatureVariationRecord
+        assert len(fv_records) == 3
+        assert sorted(
+            0 if r.ConditionSet is None else r.ConditionSet.ConditionCount
+            for r in fv_records
+        ) == [0, 1, 1]
+
     def test_variable_scalar_avar(self):
         """Test that the `avar` table is consulted when normalizing user-space
         values."""

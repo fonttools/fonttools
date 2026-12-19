@@ -74,6 +74,8 @@ class FixedToolsTest(unittest.TestCase):
         self.assertEqual("-1.0", floatToFixedToStr(-1.0, 14))
         self.assertEqual("-1.0", floatToFixedToStr(-1, 14))
         self.assertEqual("0.0", floatToFixedToStr(0, 14))
+        self.assertEqual("0.0", floatToFixedToStr(1e-5, 14))
+        self.assertEqual("0.0", floatToFixedToStr(-1e-5, 14))
 
     def test_fixedToFloat_return_float(self):
         value = fixedToFloat(16384, 14)

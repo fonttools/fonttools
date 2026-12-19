@@ -149,6 +149,36 @@ class SubsetTest:
             subsetfont, self.getpath("expect_layout_scripts.ttx"), ["GPOS", "GSUB"]
         )
 
+    def test_subset_script_tags_short_tag_langsys(self):
+        from fontTools.ttLib import newTable
+        from fontTools.ttLib.tables import otTables
+
+        gsub = newTable("GSUB")
+        gsub.table = otTables.GSUB()
+        gsub.table.Version = 0x00010000
+        gsub.table.ScriptList = otTables.ScriptList()
+
+        rec = otTables.ScriptRecord()
+        rec.ScriptTag = "lao "
+        rec.Script = otTables.Script()
+        rec.Script.DefaultLangSys = otTables.DefaultLangSys()
+
+        lsr1 = otTables.LangSysRecord()
+        lsr1.LangSysTag = "LAO "
+        lsr1.LangSys = otTables.LangSys()
+        lsr2 = otTables.LangSysRecord()
+        lsr2.LangSysTag = "JAN "
+        lsr2.LangSys = otTables.LangSys()
+        rec.Script.LangSysRecord = [lsr1, lsr2]
+        rec.Script.LangSysCount = 2
+
+        gsub.table.ScriptList.ScriptRecord = [rec]
+        gsub.table.ScriptList.ScriptCount = 1
+
+        gsub.subset_script_tags(["lao.LAO"])
+        assert rec.Script.DefaultLangSys is None
+        assert [r.LangSysTag for r in rec.Script.LangSysRecord] == ["LAO "]
+
     def test_no_notdef_outline_otf(self):
         fontpath = self.compile_font(self.getpath("TestOTF-Regular.ttx"), ".otf")
         subsetpath = self.temp_path(".otf")
