@@ -90,10 +90,7 @@ def _decodeImpl(
                 break
             if depth == height:
                 val = start + bitIndex + bias
-                if val > maxValue:
-                    queue.clear()
-                    break
-                if val >= 0:
+                if 0 <= val <= maxValue:
                     result.add(val)
             else:
                 startDelta = bitIndex * nextNodeSize
@@ -117,6 +114,9 @@ def encode(values: Iterable[int]) -> bytes:
     valuesSorted = sorted(set(values))
     if not valuesSorted:
         return _encodeHeader(2, 0)
+
+    if valuesSorted[0] < 0:
+        raise ValueError(f"Values must be non-negative, got {valuesSorted[0]}")
 
     maxValue = valuesSorted[-1]
     valueSet = set(valuesSorted)
