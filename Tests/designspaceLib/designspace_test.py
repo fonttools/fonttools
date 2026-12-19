@@ -676,7 +676,19 @@ def test_normalizeLocation_discrete_axis():
         name="Weight", tag="wght", minimum=400, default=400, maximum=700
     )
     doc.addAxisDescriptor(name="Italic", tag="ital", values=[0, 1], default=0)
-    assert doc.normalizeLocation({"Weight": 550, "Italic": 1}) == {"Weight": 0.5}
+    s0 = doc.addSourceDescriptor(name="Regular", location={"Weight": 400, "Italic": 0})
+    s1 = doc.addSourceDescriptor(
+        name="BoldItalic", location={"Weight": 700, "Italic": 1}
+    )
+    assert doc.normalizeLocation({"Weight": 550, "Italic": 1}) == {
+        "Weight": 0.5,
+        "Italic": 1,
+    }
+    doc.normalize()
+    assert s0.location == {"Weight": 0.0, "Italic": 0}
+    assert s1.location == {"Weight": 1.0, "Italic": 1}
+    assert doc.axes[1].values == [0, 1]
+    assert doc.axes[1].default == 0
 
 
 def test_normalise4():

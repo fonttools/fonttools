@@ -3158,13 +3158,16 @@ class DesignSpaceDocument(LogMixin, AsDictMixin):
 
         new = {}
         for axis in self.axes:
-            if isinstance(axis, DiscreteAxisDescriptor) or axis.name not in location:
+            if axis.name not in location:
                 # skipping this dimension it seems
                 continue
             value = location[axis.name]
             # 'anisotropic' location, take first coord only
             if isinstance(value, tuple):
                 value = value[0]
+            if isinstance(axis, DiscreteAxisDescriptor):
+                new[axis.name] = value
+                continue
             triple = [
                 axis.map_forward(v) for v in (axis.minimum, axis.default, axis.maximum)
             ]
@@ -3218,6 +3221,8 @@ class DesignSpaceDocument(LogMixin, AsDictMixin):
             rule.conditionSets = newConditionSets
         # the axes
         for axis in self.axes:
+            if isinstance(axis, DiscreteAxisDescriptor):
+                continue
             # Convert user-space bounds to design coordinates before changing the map.
             minimum = self.normalizeLocation(
                 {axis.name: axis.map_forward(axis.minimum)}

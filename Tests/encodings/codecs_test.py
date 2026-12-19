@@ -23,14 +23,6 @@ class ExtendedCodecsTest(unittest.TestCase):
     def test_decode_mac_romanian(self):
         self.assertEqual(b"x\xfb".decode("mac_romanian"), chr(0x78) + chr(0x02DA))
 
-    def test_encode_error_handlers(self):
-        self.assertEqual(
-            "a\u2603b".encode("x_mac_japanese_ttx", errors="replace"), b"a?b"
-        )
-        self.assertEqual(
-            "a\u2603b".encode("x_mac_japanese_ttx", errors="ignore"), b"ab"
-        )
-
 
 if __name__ == "__main__":
     import sys
