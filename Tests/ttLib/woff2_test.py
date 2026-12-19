@@ -1787,6 +1787,16 @@ class WOFF2DecompressionBombTest(unittest.TestCase):
         finally:
             woff2.brotli = real_brotli
 
+    def test_transformVersion_clears_previous_bits(self):
+        entry = woff2.WOFF2DirectoryEntry()
+        entry.tag = "glyf"
+        entry.flags = 0
+        entry.transformed = False
+        self.assertEqual(entry.transformVersion, 3)
+        entry.transformed = True
+        self.assertEqual(entry.transformVersion, 0)
+        self.assertTrue(entry.transformed)
+
 
 if __name__ == "__main__":
     import sys

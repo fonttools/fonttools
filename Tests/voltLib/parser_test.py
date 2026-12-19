@@ -1369,6 +1369,17 @@ class ParserTest(unittest.TestCase):
         self.assertEqual("\n".join(str(s) for s in doc.statements), text)
         return Parser(StringIO(text)).parse()
 
+    def test_duplicate_glyph_and_case_insensitive_langsys_errors(self):
+        with self.assertRaises(VoltLibError):
+            self.parse_('DEF_GLYPH "a" ID 1 END_GLYPH\nDEF_GLYPH "a" ID 2 END_GLYPH\n')
+        with self.assertRaises(VoltLibError):
+            self.parse_(
+                'DEF_SCRIPT NAME "Latin" TAG "latn"\n'
+                'DEF_LANGSYS NAME "Default" TAG "dflt"\nEND_LANGSYS\n'
+                'DEF_LANGSYS NAME "Default2" TAG "DFLT"\nEND_LANGSYS\n'
+                "END_SCRIPT\n"
+            )
+
 
 if __name__ == "__main__":
     import sys

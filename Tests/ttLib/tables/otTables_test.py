@@ -1848,6 +1848,14 @@ def test_parse_Device_DeltaValue_from_XML_and_compile():
     assert dedent("\n".join(getXML(gpos2.toXML, font)[1:-1])) == gpos_xml
 
 
+def test_VarIdxMap_empty_mapping():
+    font = TTFont()
+    font.setGlyphOrder([".notdef", "a"])
+    vmap = otTables.VarIdxMap()
+    vmap.decompile(OTTableReader(b"\x00\x00\x00\x00"), font)
+    assert vmap.mapping == {}
+
+
 if __name__ == "__main__":
     import sys
 

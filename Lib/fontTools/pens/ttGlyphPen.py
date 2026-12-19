@@ -228,21 +228,21 @@ class TTGlyphPen(_TTGlyphBasePen, LoggingPen):
             self._addPoint(points[-1], 1)
 
     def closePath(self) -> None:
+        startPt = self.endPts[-1] + 1 if self.endPts else 0
         endPt = len(self.points) - 1
-
-        # ignore anchors (one-point paths)
-        if endPt == 0 or (self.endPts and endPt == self.endPts[-1] + 1):
-            self._popPoint()
+        if endPt < startPt:
             return
 
-        if not self.outputImpliedClosingLine:
+        if not self.outputImpliedClosingLine and endPt > startPt:
             # if first and last point on this path are the same, remove last
-            startPt = 0
-            if self.endPts:
-                startPt = self.endPts[-1] + 1
             if self.points[startPt] == self.points[endPt]:
                 self._popPoint()
                 endPt -= 1
+
+        # ignore anchors (one-point paths)
+        if endPt == startPt:
+            self._popPoint()
+            return
 
         self.endPts.append(endPt)
 

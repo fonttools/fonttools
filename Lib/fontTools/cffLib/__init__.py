@@ -1593,7 +1593,7 @@ def packCharset(charset, isCID, strings):
             ranges.append((first, nLeft))
             first = SID
         end = SID
-    if end:
+    if first is not None:
         nLeft = end - first
         if nLeft > 255:
             fmt = 2

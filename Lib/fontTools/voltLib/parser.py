@@ -638,10 +638,10 @@ class SymbolTable(object):
             item = scope.get(name)
             if item:
                 return item
-        if case_insensitive:
-            for key in scope:
-                if key.lower() == name.lower():
-                    return scope[key]
+            if case_insensitive:
+                for key in scope:
+                    if key.lower() == name.lower():
+                        return scope[key]
         return None
 
 
@@ -653,7 +653,7 @@ class OrderedSymbolTable(SymbolTable):
         self.scopes_.append({})
 
     def resolve(self, name, case_insensitive=False):
-        SymbolTable.resolve(self, name, case_insensitive=case_insensitive)
+        return SymbolTable.resolve(self, name, case_insensitive=case_insensitive)
 
     def range(self, start, end):
         for scope in reversed(self.scopes_):

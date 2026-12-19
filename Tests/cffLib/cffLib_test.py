@@ -712,6 +712,14 @@ class CFF2ToCFFTest(DataFilesHandler):
         self.assertEqual(cff[0].FDSelect.format, 4)
         self.assertEqual(cff[0].FDSelect.gidArray, [0, 0, 256])
 
+    def test_packCharset_ending_at_zero(self):
+        from fontTools.cffLib import packCharset
+
+        self.assertEqual(
+            packCharset([".notdef", "cid00000"], isCID=True, strings=None),
+            b"\x01\x00\x00\x00",
+        )
+
 
 if __name__ == "__main__":
     sys.exit(unittest.main())
