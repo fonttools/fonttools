@@ -33,10 +33,6 @@ SCRIPT_EXCEPTIONS = {
 
 SCRIPT_EXCEPTIONS_REVERSED = {
     "math": "Zmth",
-    "zmth": None,
-    "zsye": None,
-    "zsym": None,
-    "zxxx": None,
 }
 
 NEW_SCRIPT_TAGS = {

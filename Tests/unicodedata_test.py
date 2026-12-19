@@ -353,9 +353,12 @@ def test_ot_tag_to_script():
     assert unicodedata.ot_tag_to_script("yi") == "Yiii"
     assert unicodedata.ot_tag_to_script("math") == "Zmth"
     assert unicodedata.ot_tag_to_script("zmth") is None
+    assert unicodedata.ot_tag_to_script("Zmth") is None
     assert unicodedata.ot_tag_to_script("zsye") is None
     assert unicodedata.ot_tag_to_script("zsym") is None
     assert unicodedata.ot_tag_to_script("zxxx") is None
+    assert unicodedata.ot_tag_to_script("zxx ") is None
+    assert unicodedata.ot_tag_to_script("zx  ") is None
     # both 'hang' and 'jamo' tags map to the Hangul script
     assert unicodedata.ot_tag_to_script("hang") == "Hang"
     assert unicodedata.ot_tag_to_script("jamo") == "Hang"
