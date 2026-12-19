@@ -87,6 +87,26 @@ class IftSparseBitSetTest(unittest.TestCase):
         self.assertEqual(decoded, {1, 2, 10})
         self.assertEqual(consumed, len(encoded))
 
+    def test_decode_maxValue_consumes_multiple_leaf_nodes(self):
+        values = {1, 20, 100, 1000}
+        encoded = encode(values)
+        trailing = b"\xde\xad\xbe\xef"
+        decoded, consumed = decode(encoded + trailing, maxValue=15)
+        self.assertEqual(decoded, {1})
+        self.assertEqual(consumed, len(encoded))
+
+    def test_decode_maxValue_truncated_trailing_node_raises(self):
+        values = {1, 20, 100, 1000}
+        encoded = encode(values)
+        with self.assertRaisesRegex(SparseBitSetDecodeError, "Unexpected end of data"):
+            decode(encoded[:-1], maxValue=15)
+
+    def test_encode_negativeValue_raisesError(self):
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            encode([-1])
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            encode([-5, 0, 10])
+
     def test_decode_maxValue_with_zero_node(self):
         # A dense range from 0 to 99 will use the zero-node optimization.
         values = set(range(100))
