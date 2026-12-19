@@ -159,6 +159,7 @@ class PathBuilder(object):
         self.M(cx - r, cy)
         self.A(r, r, cx + r, cy, large_arc=1)
         self.A(r, r, cx - r, cy, large_arc=1)
+        self._end_path()
 
     def _parse_ellipse(self, ellipse):
         cx = float(ellipse.attrib.get("cx", 0))
@@ -171,6 +172,7 @@ class PathBuilder(object):
         self.M(cx - rx, cy)
         self.A(rx, ry, cx + rx, cy, large_arc=1)
         self.A(rx, ry, cx - rx, cy, large_arc=1)
+        self._end_path()
 
     def add_path_from_element(self, el):
         if not isinstance(el.tag, str):
