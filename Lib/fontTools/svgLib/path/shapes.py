@@ -1,4 +1,7 @@
+import math
 import re
+
+from fontTools.misc.transform import Transform
 
 
 def _prefer_non_zero(*args):
@@ -19,18 +22,60 @@ def _strip_xml_ns(tag):
     return tag.split("}", 1)[1] if "}" in tag else tag
 
 
+_TRANSFORM_FUNC_RE = re.compile(
+    r"\s*(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)\s*,?"
+)
+_NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# Allowed number of arguments for each transform function.
+_TRANSFORM_NARGS = {
+    "matrix": (6,),
+    "translate": (1, 2),
+    "scale": (1, 2),
+    "rotate": (1, 3),
+    "skewX": (1,),
+    "skewY": (1,),
+}
+
+
 def _transform(raw_value):
-    # TODO assumes a 'matrix' transform.
-    # No other transform functions are supported at the moment.
-    # https://developer.mozilla.org/en-US/docs/Web/SVG/Attribute/transform
-    # start simple: if you aren't exactly matrix(...) then no love
-    match = re.match(r"matrix\((.*)\)", raw_value)
-    if not match:
-        raise NotImplementedError
-    matrix = tuple(float(p) for p in re.split(r"\s+|,", match.group(1)))
-    if len(matrix) != 6:
-        raise ValueError("wrong # of terms in %s" % raw_value)
-    return matrix
+    """Parse an SVG 'transform' attribute value into a 6-tuple affine matrix.
+
+    Supports a list of matrix, translate, scale, rotate, skewX and skewY
+    functions, separated by whitespace and/or commas. As in SVG, the
+    functions are applied in order, so the rightmost one is applied to the
+    coordinates first.
+    https://www.w3.org/TR/SVG11/coords.html#TransformAttribute
+    """
+    t = Transform()
+    pos = 0
+    raw_value = raw_value.strip()
+    while pos < len(raw_value):
+        match = _TRANSFORM_FUNC_RE.match(raw_value, pos)
+        if not match:
+            raise ValueError("invalid transform: %r" % raw_value)
+        pos = match.end()
+        name = match.group(1)
+        args = [float(n) for n in _NUMBER_RE.findall(match.group(2))]
+        if len(args) not in _TRANSFORM_NARGS[name]:
+            raise ValueError("wrong # of terms in %s" % match.group(0).strip())
+        if name == "matrix":
+            t = t.transform(args)
+        elif name == "translate":
+            t = t.translate(*args)
+        elif name == "scale":
+            t = t.scale(*args)
+        elif name == "rotate":
+            angle = math.radians(args[0])
+            if len(args) == 3:
+                cx, cy = args[1:]
+                t = t.translate(cx, cy).rotate(angle).translate(-cx, -cy)
+            else:
+                t = t.rotate(angle)
+        elif name == "skewX":
+            t = t.skew(math.radians(args[0]), 0)
+        else:  # skewY
+            t = t.skew(0, math.radians(args[0]))
+    return tuple(t)
 
 
 class PathBuilder(object):
