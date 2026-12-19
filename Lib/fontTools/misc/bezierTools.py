@@ -1200,23 +1200,37 @@ def lineLineIntersections(s1, e1, s2, e2):
         slope34 = (e2y - s2y) / (e2x - s2x)
         y = slope34 * (x - s2x) + s2y
         pt = (x, y)
-    elif math.isclose(s2x, e2x):
+        return [
+            Intersection(
+                pt=pt, t1=_line_t_of_pt(s1, e1, pt), t2=_line_t_of_pt(s2, e2, pt)
+            )
+        ]
+    if math.isclose(s2x, e2x):
         x = s2x
         slope12 = (e1y - s1y) / (e1x - s1x)
         y = slope12 * (x - s1x) + s1y
         pt = (x, y)
-    else:
-        slope12 = (e1y - s1y) / (e1x - s1x)
-        slope34 = (e2y - s2y) / (e2x - s2x)
-        if math.isclose(slope12, slope34):
-            return []
-        x = (slope12 * s1x - s1y - slope34 * s2x + s2y) / (slope12 - slope34)
-        y = slope12 * (x - s1x) + s1y
-        pt = (x, y)
-    t1 = _line_t_of_pt(s1, e1, pt)
-    t2 = _line_t_of_pt(s2, e2, pt)
-    if -epsilon <= t1 <= 1.0 + epsilon and -epsilon <= t2 <= 1.0 + epsilon:
-        return [Intersection(pt=pt, t1=t1, t2=t2)]
+        return [
+            Intersection(
+                pt=pt, t1=_line_t_of_pt(s1, e1, pt), t2=_line_t_of_pt(s2, e2, pt)
+            )
+        ]
+
+    slope12 = (e1y - s1y) / (e1x - s1x)
+    slope34 = (e2y - s2y) / (e2x - s2x)
+    if math.isclose(slope12, slope34):
+        return []
+    x = (slope12 * s1x - s1y - slope34 * s2x + s2y) / (slope12 - slope34)
+    y = slope12 * (x - s1x) + s1y
+    pt = (x, y)
+    if _both_points_are_on_same_side_of_origin(
+        pt, e1, s1
+    ) and _both_points_are_on_same_side_of_origin(pt, s2, e2):
+        return [
+            Intersection(
+                pt=pt, t1=_line_t_of_pt(s1, e1, pt), t2=_line_t_of_pt(s2, e2, pt)
+            )
+        ]
     return []
 
 

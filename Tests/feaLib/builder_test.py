@@ -1597,12 +1597,36 @@ class BuilderTest(unittest.TestCase):
         addFvar(font, [("wght", 400, 400, 900, "Weight")], [])
 
         addOpenTypeFeaturesFromString(font, features)
-        fv_records = font.tables["GSUB"].table.FeatureVariations.FeatureVariationRecord
+        gsub = font.tables["GSUB"].table
+        scripts = {s.ScriptTag: s.Script for s in gsub.ScriptList.ScriptRecord}
+        latn_idx = scripts["latn"].DefaultLangSys.FeatureIndex[0]
+        cyrl_idx = scripts["cyrl"].DefaultLangSys.FeatureIndex[0]
+        assert latn_idx != cyrl_idx
+
+        fv_records = gsub.FeatureVariations.FeatureVariationRecord
         assert len(fv_records) == 3
-        assert sorted(
-            0 if r.ConditionSet is None else r.ConditionSet.ConditionCount
-            for r in fv_records
-        ) == [0, 1, 1]
+        # Specific conditions must precede the unconditional NULL fallback
+        assert fv_records[0].ConditionSet is not None
+        assert fv_records[1].ConditionSet is not None
+        assert fv_records[2].ConditionSet is None
+
+        def select_subst(script_feat_idx, wght):
+            norm_wght = (wght - 400) / (900 - 400)
+            for fvr in fv_records:
+                if fvr.ConditionSet is None or all(
+                    c.FilterRangeMinValue <= norm_wght <= c.FilterRangeMaxValue
+                    for c in fvr.ConditionSet.ConditionTable
+                ):
+                    for sr in fvr.FeatureTableSubstitution.SubstitutionRecord:
+                        if sr.FeatureIndex == script_feat_idx:
+                            lidx = sr.Feature.LookupListIndex[0]
+                            return gsub.LookupList.Lookup[lidx].SubTable[0].mapping
+            return {}
+
+        assert select_subst(latn_idx, 750) == {"a": "b"}
+        assert select_subst(cyrl_idx, 750) == {}
+        assert select_subst(cyrl_idx, 850) == {"c": "d"}
+        assert select_subst(latn_idx, 950) == {"e": "f"}
 
     def test_variable_scalar_avar(self):
         """Test that the `avar` table is consulted when normalizing user-space

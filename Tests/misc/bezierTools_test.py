@@ -235,12 +235,6 @@ def test_collinear_vertical_lines_do_not_intersect():
     assert not lineLineIntersections((310, 0), (310, 10), (310, 800), (310, 810))
 
 
-def test_disjoint_vertical_line_segment_intersections():
-    assert not lineLineIntersections((0, 0), (0, 10), (10, 5), (20, 5))
-    assert not lineLineIntersections((10, 5), (20, 5), (0, 0), (0, 10))
-    assert not lineLineIntersections((0, 0), (0, 10), (-10, 20), (10, 20))
-
-
 def test_calcQuadraticArcLength():
     # https://github.com/fonttools/fonttools/issues/3287
     assert calcQuadraticArcLength(

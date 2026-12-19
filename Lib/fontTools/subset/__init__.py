@@ -2177,8 +2177,7 @@ def subset_script_tags(self, tags):
     script_tags = set()
     for tag in tags:
         script_tag, lang_tag = tag.split(".") if "." in tag else (tag, "*")
-        script_tag = script_tag.ljust(4)
-        script_tags.add(script_tag)
+        script_tags.add(script_tag.ljust(4))
         langsys.setdefault(script_tag, set()).add(lang_tag.ljust(4))
 
     if self.table.ScriptList:
