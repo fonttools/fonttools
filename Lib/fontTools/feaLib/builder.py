@@ -1078,14 +1078,15 @@ class Builder(object):
         return table.ScriptList2, table.FeatureList2, table.LookupList2
 
     def makeFeatureVariations(self, table, table_tag):
+        from fontTools.varLib.errors import VarLibValidationError
         from fontTools.varLib.featureVars import (
             buildConditionTable,
             buildFeatureTableSubstitutionRecord,
         )
 
-        # Group by conditionset so shared conditionsets produce a single
-        # FeatureVariationRecord, and keep NULL (unconditional fallback) last.
-        by_conditionset = {}
+        # Group by normalized condition tuple so equivalent conditionsets
+        # coalesce into a single FeatureVariationRecord, and keep NULL last.
+        by_condition = {}
         for key, variations in self.feature_variations_.items():
             feature_index = self._table_feature_indices.get(key)
             if feature_index is None:
@@ -1099,12 +1100,16 @@ class Builder(object):
                 ]
                 if not indices:
                     continue
-                by_conditionset.setdefault(conditionset, {})[feature_index] = (
+                raw_conditionset = (
+                    {} if conditionset == "NULL" else self.conditionsets_[conditionset]
+                )
+                cond_key = tuple(sorted(raw_conditionset.items()))
+                by_condition.setdefault(cond_key, {})[feature_index] = (
                     feature_tag,
                     indices,
                 )
 
-        if not by_conditionset:
+        if not by_condition:
             return
 
         if table.Version < 0x00010001:
@@ -1115,24 +1120,25 @@ class Builder(object):
             for axisIndex, axis in enumerate(self.font["fvar"].axes)
         }
 
-        ordered_conditionsets = [c for c in by_conditionset if c != "NULL"] + (
-            ["NULL"] if "NULL" in by_conditionset else []
+        ordered_conditions = [c for c in by_condition if c] + (
+            [()] if () in by_condition else []
         )
 
         fv_records = []
-        for conditionset in ordered_conditionsets:
+        for cond_key in ordered_conditions:
             condition_table = []
-            if conditionset != "NULL":
-                for axisTag, (minValue, maxValue) in sorted(
-                    self.conditionsets_[conditionset].items()
-                ):
-                    condition_table.append(
-                        buildConditionTable(axisIndices[axisTag], minValue, maxValue)
+            for axisTag, (minValue, maxValue) in cond_key:
+                if minValue > maxValue:
+                    raise VarLibValidationError(
+                        "A condition set has a minimum value above the maximum value."
                     )
+                condition_table.append(
+                    buildConditionTable(axisIndices[axisTag], minValue, maxValue)
+                )
 
             sub_records = []
             for feature_index, (feature_tag, indices) in sorted(
-                by_conditionset[conditionset].items()
+                by_condition[cond_key].items()
             ):
                 existing = table.FeatureList.FeatureRecord[
                     feature_index

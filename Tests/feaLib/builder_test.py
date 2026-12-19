@@ -1621,12 +1621,70 @@ class BuilderTest(unittest.TestCase):
                         if sr.FeatureIndex == script_feat_idx:
                             lidx = sr.Feature.LookupListIndex[0]
                             return gsub.LookupList.Lookup[lidx].SubTable[0].mapping
+                    break
             return {}
 
+        assert select_subst(latn_idx, 400) == {"e": "f"}
         assert select_subst(latn_idx, 750) == {"a": "b"}
         assert select_subst(cyrl_idx, 750) == {}
         assert select_subst(cyrl_idx, 850) == {"c": "d"}
-        assert select_subst(latn_idx, 950) == {"e": "f"}
+
+    def test_variation_coalesce_equivalent_conditionsets_and_validation(self):
+        from fontTools.varLib.errors import VarLibValidationError
+        from fontTools.varLib.instancer import instantiateVariableFont
+
+        features = """
+            conditionset one {
+                wght 700 900;
+            } one;
+
+            conditionset two {
+                wght 700 900;
+            } two;
+
+            variation rvrn one {
+                sub a by b;
+            } rvrn;
+
+            variation liga two {
+                sub c by d;
+            } liga;
+        """
+        font = makeTTFont()
+        font["name"] = newTable("name")
+        addFvar(font, [("wght", 400, 400, 900, "Weight")], [])
+
+        addOpenTypeFeaturesFromString(font, features)
+        gsub = font.tables["GSUB"].table
+        assert len(gsub.FeatureVariations.FeatureVariationRecord) == 1
+
+        inst = instantiateVariableFont(font, {"wght": 850})
+        inst_gsub = inst["GSUB"].table
+        feats = {
+            f.FeatureTag: f.Feature.LookupListIndex
+            for f in inst_gsub.FeatureList.FeatureRecord
+        }
+        assert inst_gsub.LookupList.Lookup[feats["rvrn"][0]].SubTable[0].mapping == {
+            "a": "b"
+        }
+        assert inst_gsub.LookupList.Lookup[feats["liga"][0]].SubTable[0].mapping == {
+            "c": "d"
+        }
+
+        bad_features = """
+            conditionset backwards {
+                wght 900 700;
+            } backwards;
+
+            variation rvrn backwards {
+                sub a by b;
+            } rvrn;
+        """
+        bad_font = makeTTFont()
+        bad_font["name"] = newTable("name")
+        addFvar(bad_font, [("wght", 400, 400, 900, "Weight")], [])
+        with self.assertRaises(VarLibValidationError):
+            addOpenTypeFeaturesFromString(bad_font, bad_features)
 
     def test_variable_scalar_avar(self):
         """Test that the `avar` table is consulted when normalizing user-space
