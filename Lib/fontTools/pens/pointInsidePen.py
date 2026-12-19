@@ -2,6 +2,7 @@
 for shapes.
 """
 
+from math import ulp
 from fontTools.pens.basePen import BasePen
 from fontTools.misc.bezierTools import solveQuadratic, solveCubic
 
@@ -117,7 +118,23 @@ class PointInsidePen(BasePen):
         cy = (y2 - dy) * 3.0
         by = (y3 - y2) * 3.0 - cy
         ay = y4 - dy - cy - by
-        solutions = sorted({t for t in solveCubic(ay, by, cy, dy - y) if 0 <= t <= 1})
+        roots = solveCubic(ay, by, cy, dy - y)
+        if len(roots) == 3 and roots[0] == roots[1] == roots[2]:
+            # solveCubic can merge a tangent and a nearby crossing. If a
+            # stationary point lies on the ray, it accounts for two roots.
+            # The sum of all three is -by / ay.
+            tolerance = 4 * ulp(max(abs(ay), abs(by), abs(cy), abs(dy - y)))
+            for t in solveQuadratic(3 * ay, 2 * by, cy):
+                if abs(((ay * t + by) * t + cy) * t + (dy - y)) <= tolerance:
+                    # Interior tangencies don't cross. Include exact endpoint
+                    # hits separately, even if the recovered root rounded out.
+                    roots = [-by / ay - 2 * t]
+                    if y1 == y:
+                        roots.append(0)
+                    if y4 == y:
+                        roots.append(1)
+                    break
+        solutions = sorted({t for t in roots if 0 <= t <= 1})
         if not solutions:
             return
 

@@ -57,6 +57,40 @@ class PointInsidePenTest(unittest.TestCase):
                     if not even_odd:
                         self.assertEqual(pen.getWinding(), -1 if inside else 0)
 
+    def test_cubic_tangent_near_crossing(self):
+        # x(t) = 48t, y(t) = 3(2t - 1)**2 * (16t - 9). The ray touches
+        # at x = 24 and crosses at x = 27. solveCubic merges them at x = 25.
+        for even_odd in (False, True):
+            for x, inside in [(23, True), (26, True), (28, False)]:
+                with self.subTest(x=x, even_odd=even_odd):
+                    pen = PointInsidePen(None, (x, 0), even_odd)
+                    pen.moveTo((0, -27))
+                    pen.curveTo((16, 25), (32, -23), (48, 21))
+                    pen.lineTo((0, 21))
+                    pen.closePath()
+                    self.assertEqual(pen.getResult(), inside)
+
+    def test_cubic_tangent_near_endpoint(self):
+        # y(t) = 3(19t - 18)**2 * (t - 1). The crossing at the end
+        # can round to just beyond t = 1 when recovered from the tangent.
+        pen = PointInsidePen(None, (56, 0))
+        pen.moveTo((0, -972))
+        pen.curveTo((19, 36), (38, -1), (57, 0))
+        pen.lineTo((57, 2))
+        pen.lineTo((0, 2))
+        pen.closePath()
+        self.assertEqual(pen.getWinding(), 1)
+
+    def test_cubic_crossing_outside_segment(self):
+        # y(t) = 3(t - 1 + e)**2 * (t - 1 - e/2). The tangent is
+        # behind the ray's origin and the crossing is beyond t = 1.
+        e = 2**-18
+        pen = PointInsidePen(None, (3 - 1.5 * e, 0))
+        pen.moveTo((0, -3 * (1 - e) ** 2 * (1 + e / 2)))
+        pen.curveTo((1, 1.5 * e * (1 - e**2)), (2, -1.5 * e**3), (3, -1.5 * e**3))
+        pen.closePath()
+        self.assertEqual(pen.getWinding(), 0)
+
     def test_cubic_stationary_crossing(self):
         # y(t) = (2t - 1)**3 crosses the ray despite a horizontal tangent.
         pen = PointInsidePen(None, (1, 0))
