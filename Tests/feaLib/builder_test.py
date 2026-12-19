@@ -585,6 +585,18 @@ class BuilderTest(unittest.TestCase):
             "feature test { pos A 123; pos A 456; } test;",
         )
 
+    def test_contextual_singlePos_NULL_reuses_empty_value(self):
+        font = self.build(
+            "feature kern {"
+            "    pos A' <0 0 0 0> C;"
+            "    pos A' <NULL> D;"
+            "    pos B' <NULL> C;"
+            "} kern;"
+        )
+        _, single = font["GPOS"].table.LookupList.Lookup
+        self.assertEqual(single.SubTable[0].Coverage.glyphs, ["A", "B"])
+        self.assertEqual(single.SubTable[0].ValueFormat, 0)
+
     def test_feature_outside_aalt(self):
         self.assertRaisesRegex(
             FeatureLibError,
