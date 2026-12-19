@@ -1854,6 +1854,9 @@ def test_VarIdxMap_empty_mapping():
     vmap = otTables.VarIdxMap()
     vmap.decompile(OTTableReader(b"\x00\x00\x00\x00"), font)
     assert vmap.mapping == {}
+    writer = OTTableWriter()
+    vmap.compile(writer, font)
+    assert writer.getAllData() == b"\x00\x00\x00\x00"
 
 
 if __name__ == "__main__":

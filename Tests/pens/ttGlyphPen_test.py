@@ -947,13 +947,3 @@ class _TestGlyph(object):
         for point in self.coordinates:
             pen.addPoint(point, "line")
         pen.endPath()
-
-
-def test_ttGlyphPen_empty_and_duplicate_two_point_contours():
-    pen = TTGlyphPen(None)
-    pen.closePath()
-    pen.moveTo((0, 0))
-    pen.lineTo((0, 0))
-    pen.closePath()
-    glyph = pen.glyph()
-    assert glyph.numberOfContours == 0

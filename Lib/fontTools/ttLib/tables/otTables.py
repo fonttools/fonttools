@@ -1143,10 +1143,13 @@ class VarIdxMap(DeltaSetIndexMap):
         if mapping is None:
             mapping = self.mapping = {}
 
-        glyphOrder = font.getGlyphOrder()
-        mapping = [mapping[g] for g in glyphOrder]
-        while len(mapping) > 1 and mapping[-2] == mapping[-1]:
-            del mapping[-1]
+        if mapping:
+            glyphOrder = font.getGlyphOrder()
+            mapping = [mapping[g] for g in glyphOrder]
+            while len(mapping) > 1 and mapping[-2] == mapping[-1]:
+                del mapping[-1]
+        else:
+            mapping = []
 
         self.Format = 1 if len(mapping) > 0xFFFF else 0
         rawTable = {"mapping": mapping}

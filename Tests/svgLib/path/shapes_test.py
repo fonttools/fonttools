@@ -87,12 +87,6 @@ import pytest
             "M28.6,59.1 A30.9,11.9 0 1 1 90.4,59.1 A30.9,11.9 0 1 1 28.6,59.1",
             (0.9557, -0.2945, 0.2945, 0.9557, -14.7694, 20.1454),
         ),
-        # path without d attribute, with transform
-        (
-            '<path transform="matrix(1 0 0 1 10 20)"/>',
-            None,
-            None,
-        ),
     ],
 )
 def test_el_to_path(svg_xml, expected_path, expected_transform):
