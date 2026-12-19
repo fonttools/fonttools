@@ -1228,6 +1228,33 @@ class ParserTest(unittest.TestCase):
         self.assertEqual((a1.x, a1.y, m1.name), (250, 450, "TOP_MARKS"))
         self.assertEqual((a2.x, a2.y, m2.name), (210, -10, "BOTTOM_MARKS"))
 
+    def test_contextual_mark_base_pos(self):
+        doc = self.parse(
+            "markClass acute <anchor 0 0> @TOP;"
+            "markClass cedilla <anchor 0 0> @BOTTOM;"
+            "feature mark {"
+            "    pos base a <anchor 50 600> mark @TOP' "
+            "               <anchor 50 -100> mark @BOTTOM' [b c];"
+            "} mark;"
+        )
+        pos = doc.statements[-1].statements[0]
+        self.assertEqual(
+            pos.asFea(),
+            "pos base a\n"
+            "    <anchor 50 600> mark @TOP'\n"
+            "    <anchor 50 -100> mark @BOTTOM' [b c];",
+        )
+
+    def test_contextual_mark_base_pos_null_anchor(self):
+        doc = self.parse(
+            "markClass acute <anchor 0 0> @TOP;"
+            "feature mark { pos base a <anchor NULL> mark @TOP'; } mark;"
+        )
+        self.assertEqual(
+            doc.statements[-1].statements[0].asFea(),
+            "pos base a\n    <anchor NULL> mark @TOP';",
+        )
+
     def test_gpos_type_4_enumerated(self):
         self.assertRaisesRegex(
             FeatureLibError,
