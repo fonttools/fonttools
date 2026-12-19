@@ -24,12 +24,19 @@ SCRIPT_EXCEPTIONS = {
     "Vaii": "vai ",
     "Zmth": "math",
     "Zinh": DEFAULT_SCRIPT,
+    "Zsye": DEFAULT_SCRIPT,
+    "Zsym": DEFAULT_SCRIPT,
+    "Zxxx": DEFAULT_SCRIPT,
     "Zyyy": DEFAULT_SCRIPT,
     "Zzzz": DEFAULT_SCRIPT,
 }
 
 SCRIPT_EXCEPTIONS_REVERSED = {
     "math": "Zmth",
+    "zmth": None,
+    "zsye": None,
+    "zsym": None,
+    "zxxx": None,
 }
 
 NEW_SCRIPT_TAGS = {

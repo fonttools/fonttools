@@ -328,6 +328,9 @@ def test_ot_tags_from_script():
     assert unicodedata.ot_tags_from_script("Zmth") == ["math"]
     # special script codes map to DFLT
     assert unicodedata.ot_tags_from_script("Zinh") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zsye") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zsym") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zxxx") == ["DFLT"]
     assert unicodedata.ot_tags_from_script("Zyyy") == ["DFLT"]
     assert unicodedata.ot_tags_from_script("Zzzz") == ["DFLT"]
     # this is invalid or unknown
@@ -349,6 +352,10 @@ def test_ot_tag_to_script():
     assert unicodedata.ot_tag_to_script("lao ") == "Laoo"
     assert unicodedata.ot_tag_to_script("yi") == "Yiii"
     assert unicodedata.ot_tag_to_script("math") == "Zmth"
+    assert unicodedata.ot_tag_to_script("zmth") is None
+    assert unicodedata.ot_tag_to_script("zsye") is None
+    assert unicodedata.ot_tag_to_script("zsym") is None
+    assert unicodedata.ot_tag_to_script("zxxx") is None
     # both 'hang' and 'jamo' tags map to the Hangul script
     assert unicodedata.ot_tag_to_script("hang") == "Hang"
     assert unicodedata.ot_tag_to_script("jamo") == "Hang"
