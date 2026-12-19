@@ -3158,7 +3158,7 @@ class DesignSpaceDocument(LogMixin, AsDictMixin):
 
         new = {}
         for axis in self.axes:
-            if axis.name not in location:
+            if isinstance(axis, DiscreteAxisDescriptor) or axis.name not in location:
                 # skipping this dimension it seems
                 continue
             value = location[axis.name]

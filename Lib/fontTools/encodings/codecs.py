@@ -32,6 +32,8 @@ class ExtendCodec(codecs.Codec):
                 # else convert the correct part, handle error as requested and continue
                 out += mapper(input[: e.start], self.base_encoding, self.name)
                 replacement, pos = base_error_handler(e)
+                if isinstance(replacement, str) and output_type is bytes:
+                    replacement = codecs.encode(replacement, self.base_encoding)
                 out += replacement
                 input = input[pos:]
         return out, length

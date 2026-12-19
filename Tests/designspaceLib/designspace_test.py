@@ -670,6 +670,15 @@ def test_normalise3():
     assert r == [("ccc", -1.0, 0.0, 0.0)]
 
 
+def test_normalizeLocation_discrete_axis():
+    doc = DesignSpaceDocument()
+    doc.addAxisDescriptor(
+        name="Weight", tag="wght", minimum=400, default=400, maximum=700
+    )
+    doc.addAxisDescriptor(name="Italic", tag="ital", values=[0, 1], default=0)
+    assert doc.normalizeLocation({"Weight": 550, "Italic": 1}) == {"Weight": 0.5}
+
+
 def test_normalise4():
     # normalisation with a map
     doc = DesignSpaceDocument()

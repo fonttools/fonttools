@@ -1715,7 +1715,12 @@ class UFOWriter(UFOReader):
                 newLayerName, existing=existing, prefix="glyphs."
             )
         # update the internal mapping
-        if layerName is not None:
+        if layerName is None:
+            for existingLayerName, directoryName in list(self.layerContents.items()):
+                if directoryName == oldDirectory:
+                    del self.layerContents[existingLayerName]
+                    break
+        else:
             del self.layerContents[layerName]
         self.layerContents[newLayerName] = newDirectory
         # do the file system copy
@@ -1731,7 +1736,12 @@ class UFOWriter(UFOReader):
             return
         foundDirectory = self._findDirectoryForLayerName(layerName)
         self.removePath(foundDirectory, removeEmptyParents=False)
-        if layerName is not None:
+        if layerName is None:
+            for existingLayerName, directoryName in list(self.layerContents.items()):
+                if directoryName == foundDirectory:
+                    del self.layerContents[existingLayerName]
+                    break
+        else:
             del self.layerContents[layerName]
 
     def writeData(self, fileName: PathStr, data: bytes) -> None:

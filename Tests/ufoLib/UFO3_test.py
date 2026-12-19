@@ -4500,6 +4500,18 @@ class UFO3WriteLayersTestCase(unittest.TestCase):
         writer = UFOWriter(self.ufoPath)
         self.assertRaises(UFOLibError, writer.deleteGlyphSet, "does not exist")
 
+    def testRenameAndDeleteDefaultLayerWithNone(self):
+        self.makeUFO()
+        writer = UFOWriter(self.ufoPath)
+        writer.renameGlyphSet(None, "renamed default")
+        self.assertNotIn("public.default", writer.layerContents)
+        self.assertIn("renamed default", writer.layerContents)
+
+        self.makeUFO()
+        writer = UFOWriter(self.ufoPath)
+        writer.deleteGlyphSet(None)
+        self.assertNotIn("public.default", writer.layerContents)
+
     def testWriteAsciiLayerOrder(self):
         self.makeUFO(
             layerContents=[
