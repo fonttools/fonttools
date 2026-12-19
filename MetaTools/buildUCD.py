@@ -315,6 +315,14 @@ def main():
     build_ranges("Blocks.txt", local_ucd=options.ucd_path, default="No_Block")
 
     script_aliases = parse_property_value_aliases("sc", options.ucd_path)
+    # ISO 15924 script codes not present in UCD PropertyValueAliases.txt
+    for code, name in (
+        ("Zmth", "Mathematical_notation"),
+        ("Zsye", "Symbols_(Emoji_variant)"),
+        ("Zsym", "Symbols"),
+        ("Zxxx", "Code_for_unwritten_documents"),
+    ):
+        script_aliases.setdefault(code, [name])
     build_ranges(
         "Scripts.txt",
         local_ucd=options.ucd_path,

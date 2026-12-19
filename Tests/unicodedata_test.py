@@ -243,6 +243,11 @@ def test_script_name():
     assert unicodedata.script_name("Latn") == "Latin"
     assert unicodedata.script_name("Zyyy") == "Common"
     assert unicodedata.script_name("Zzzz") == "Unknown"
+    # ISO 15924 special codes not in UCD PropertyValueAliases.txt
+    assert unicodedata.script_name("Zmth") == "Mathematical notation"
+    assert unicodedata.script_name("Zsye") == "Symbols (Emoji variant)"
+    assert unicodedata.script_name("Zsym") == "Symbols"
+    assert unicodedata.script_name("Zxxx") == "Code for unwritten documents"
     # underscores in long names are replaced by spaces
     assert unicodedata.script_name("Egyp") == "Egyptian Hieroglyphs"
 
@@ -255,6 +260,10 @@ def test_script_code():
     assert unicodedata.script_code("Latin") == "Latn"
     assert unicodedata.script_code("Common") == "Zyyy"
     assert unicodedata.script_code("Unknown") == "Zzzz"
+    assert unicodedata.script_code("Mathematical notation") == "Zmth"
+    assert unicodedata.script_code("Symbols (Emoji variant)") == "Zsye"
+    assert unicodedata.script_code("Symbols") == "Zsym"
+    assert unicodedata.script_code("Code for unwritten documents") == "Zxxx"
     # case, whitespace, underscores and hyphens are ignored
     assert unicodedata.script_code("Egyptian Hieroglyphs") == "Egyp"
     assert unicodedata.script_code("Egyptian_Hieroglyphs") == "Egyp"
