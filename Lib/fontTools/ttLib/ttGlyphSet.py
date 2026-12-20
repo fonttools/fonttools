@@ -196,10 +196,17 @@ class _TTGlyphSetVARC(_TTGlyphSet):
             vMetricsTag=glyphSet._vMetricsTag,
         )
         self.varcTable = font["VARC"].table
+        self._coverageIndexed = False
 
     def __getitem__(self, glyphName):
-        varc = self.varcTable
-        if glyphName not in varc.Coverage.glyphs:
+        if not self._coverageIndexed:
+            # Reuse the glyph-order mapping for coverage indices. Leave the
+            # composite glyph records lazy until a glyph is drawn.
+            for i, name in enumerate(self.varcTable.Coverage.glyphs):
+                if name in self.glyphsMapping and self.glyphsMapping[name] is None:
+                    self.glyphsMapping[name] = i
+            self._coverageIndexed = True
+        if self.glyphsMapping.get(glyphName) is None:
             return self.glyphSet[glyphName]
         return _TTGlyphVARC(self, glyphName)
 
@@ -431,7 +438,7 @@ class _TTGlyphVARC(_TTGlyph):
 
         glyphSet = self.glyphSet
         varc = glyphSet.varcTable
-        idx = varc.Coverage.glyphs.index(self.name)
+        idx = glyphSet.glyphsMapping[self.name]
         glyph = varc.VarCompositeGlyphs.VarCompositeGlyph[idx]
 
         from fontTools.varLib.multiVarStore import MultiVarStoreInstancer

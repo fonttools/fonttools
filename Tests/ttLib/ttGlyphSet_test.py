@@ -396,6 +396,28 @@ class TTGlyphSetTest(object):
 
         assert actual == expected, (locations, actual, expected)
 
+    def test_glyphset_varComposite_sparse_coverage(self):
+        font = TTFont(self.getpath("varc-ac00-ac01.ttf"), lazy=True)
+        glyphset = font.getGlyphSet()
+
+        # Coverage indices differ from glyph IDs. Draw out of order,
+        # including the glyph at coverage index zero.
+        for name, component in [
+            ("glyph00009", "glyph00010"),
+            ("uniAC00", "glyph00003"),
+            ("glyph00005", "glyph00006"),
+        ]:
+            pen = RecordingPen()
+            glyphset[name].draw(pen)
+            op, args = pen.value[0]
+            assert op == "addVarComponent"
+            assert args[0] == component
+
+        pen = RecordingPen()
+        glyphset["glyph00004"].draw(pen)
+        assert pen.value[0][0] == "moveTo"
+        assert list(glyphset) == font.getGlyphOrder()
+
     def test_glyphset_varComposite_components(self):
         font = TTFont(self.getpath("varc-ac00-ac01.ttf"))
         glyphset = font.getGlyphSet()
