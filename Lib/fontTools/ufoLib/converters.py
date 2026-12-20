@@ -50,7 +50,7 @@ def convertUFO1OrUFO2KerningToUFO3Kerning(
                     secondReferencedGroups.add(second)
     # Create new names for these groups.
     firstRenamedGroups: dict[str, str] = {}
-    for first in firstReferencedGroups:
+    for first in sorted(firstReferencedGroups):
         # Make a list of existing group names.
         existingGroupNames = list(groups.keys()) + list(firstRenamedGroups.values())
         # Remove the old prefix from the name
@@ -62,7 +62,7 @@ def convertUFO1OrUFO2KerningToUFO3Kerning(
         # Store for use later.
         firstRenamedGroups[first] = newName
     secondRenamedGroups: dict[str, str] = {}
-    for second in secondReferencedGroups:
+    for second in sorted(secondReferencedGroups):
         # Make a list of existing group names.
         existingGroupNames = list(groups.keys()) + list(secondRenamedGroups.values())
         # Remove the old prefix from the name

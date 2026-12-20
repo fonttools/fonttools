@@ -383,12 +383,13 @@ class KerningDownConversionTestCase(unittest.TestCase):
             kerning1, dict(groups1), []
         )
         self.assertEqual(
-            set(maps1["side1"].values()), {"public.kern1.A", "public.kern1.A1"}
+            maps1["side1"],
+            {"@MMK_L_A": "public.kern1.A", "A": "public.kern1.A1"},
         )
-        self.assertEqual(newGroups1[maps1["side1"]["@MMK_L_A"]], ["A", "Aacute"])
-        self.assertEqual(newGroups1[maps1["side1"]["A"]], ["A.alt"])
-        self.assertEqual(newKerning1[maps1["side1"]["@MMK_L_A"]], {"V": -50})
-        self.assertEqual(newKerning1[maps1["side1"]["A"]], {"T": -30})
+        self.assertEqual(newGroups1["public.kern1.A"], ["A", "Aacute"])
+        self.assertEqual(newGroups1["public.kern1.A1"], ["A.alt"])
+        self.assertEqual(newKerning1["public.kern1.A"], {"V": -50})
+        self.assertEqual(newKerning1["public.kern1.A1"], {"T": -30})
 
         groups2 = {"@MMK_R_V": ["V", "W"], "V": ["V.alt"]}
         kerning2 = {"A": {"@MMK_R_V": -50, "V": -30}}
@@ -396,9 +397,10 @@ class KerningDownConversionTestCase(unittest.TestCase):
             kerning2, dict(groups2), []
         )
         self.assertEqual(
-            set(maps2["side2"].values()), {"public.kern2.V", "public.kern2.V1"}
+            maps2["side2"],
+            {"@MMK_R_V": "public.kern2.V", "V": "public.kern2.V1"},
         )
-        self.assertEqual(newGroups2[maps2["side2"]["@MMK_R_V"]], ["V", "W"])
-        self.assertEqual(newGroups2[maps2["side2"]["V"]], ["V.alt"])
-        self.assertEqual(newKerning2["A"][maps2["side2"]["@MMK_R_V"]], -50)
-        self.assertEqual(newKerning2["A"][maps2["side2"]["V"]], -30)
+        self.assertEqual(newGroups2["public.kern2.V"], ["V", "W"])
+        self.assertEqual(newGroups2["public.kern2.V1"], ["V.alt"])
+        self.assertEqual(newKerning2["A"]["public.kern2.V"], -50)
+        self.assertEqual(newKerning2["A"]["public.kern2.V1"], -30)
