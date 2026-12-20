@@ -196,10 +196,19 @@ class _TTGlyphSetVARC(_TTGlyphSet):
             vMetricsTag=glyphSet._vMetricsTag,
         )
         self.varcTable = font["VARC"].table
+        self._firstLookup = True
         self._coverageIndexed = False
 
     def __getitem__(self, glyphName):
-        if not self._coverageIndexed:
+        if self._firstLookup:
+            # Avoid building the full index for a single glyph.
+            self._firstLookup = False
+            try:
+                idx = self.varcTable.Coverage.glyphs.index(glyphName)
+            except ValueError:
+                return self.glyphSet[glyphName]
+            self.glyphsMapping[glyphName] = idx
+        elif not self._coverageIndexed:
             # Reuse the glyph-order mapping for coverage indices. Leave the
             # composite glyph records lazy until a glyph is drawn.
             for i, name in enumerate(self.varcTable.Coverage.glyphs):
