@@ -207,7 +207,8 @@ class _TTGlyphSetVARC(_TTGlyphSet):
                 idx = self.varcTable.Coverage.glyphs.index(glyphName)
             except ValueError:
                 return self.glyphSet[glyphName]
-            self.glyphsMapping[glyphName] = idx
+            if glyphName in self.glyphsMapping:
+                self.glyphsMapping[glyphName] = idx
         elif not self._coverageIndexed:
             # Reuse the glyph-order mapping for coverage indices. Leave the
             # composite glyph records lazy until a glyph is drawn.
