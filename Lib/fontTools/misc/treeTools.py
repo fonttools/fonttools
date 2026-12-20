@@ -10,7 +10,8 @@ def build_n_ary_tree(leaves, n):
     if not leaves:
         return []
 
-    assert n > 1
+    if n <= 1:
+        raise ValueError(f"n must be > 1, got {n}")
 
     depth = 0
     capacity = 1

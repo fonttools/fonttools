@@ -95,7 +95,10 @@ import pytest
             5,
             [
                 [
-                    [list(range(i * 25 + j * 5, i * 25 + (j + 1) * 5)) for j in range(5)]
+                    [
+                        list(range(i * 25 + j * 5, i * 25 + (j + 1) * 5))
+                        for j in range(5)
+                    ]
                     for i in range(5)
                 ],
                 125,
@@ -105,6 +108,12 @@ import pytest
 )
 def test_build_n_ary_tree(lst, n, expected):
     assert build_n_ary_tree(lst, n) == expected
+
+
+@pytest.mark.parametrize("n", [1, 0, -2])
+def test_build_n_ary_tree_invalid_n(n):
+    with pytest.raises(ValueError):
+        build_n_ary_tree([1, 2], n)
 
 
 @pytest.mark.parametrize(
