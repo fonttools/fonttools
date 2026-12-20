@@ -220,9 +220,8 @@ def merge_PrivateDicts(top_dicts, vsindex_dict, var_model, fd_map):
                         break
                 if missing:
                     print(
-                        "Warning: {key} in default font Private dict is "
-                        "missing from another font, and was "
-                        "discarded.".format(key=key)
+                        f"Warning: {key} is missing from the Private DICT of "
+                        "another master. Keeping the default master's value."
                     )
                     continue
                 if not allEqual(values):
