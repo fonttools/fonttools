@@ -39,6 +39,19 @@ class ResourceReader(MutableMapping):
                 # try reading from the resource fork (only works on OS X)
                 self.file = self.openResourceFork(fileOrPath)
                 self._readFile()
+                if self._resources:
+                    return
+                # An empty named resource fork may accompany a populated data fork
+                # (e.g. a .dfont file); try the data fork and keep the empty resource
+                # fork if the data fork is not a valid resource file.
+                emptyResourceFork = self.file
+                try:
+                    self.file = self.openDataFork(fileOrPath)
+                    self._readFile()
+                except (ResourceError, IOError):
+                    self.file = emptyResourceFork
+                    self._resources = OrderedDict()
+                    self._readFile()
                 return
             except (ResourceError, IOError):
                 # if it fails, use the data fork

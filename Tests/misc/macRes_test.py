@@ -4,6 +4,7 @@ import sys
 import os
 import tempfile
 import unittest
+from unittest import mock
 from fontTools.misc.textTools import deHexStr
 from fontTools.misc.macRes import ResourceReader
 
@@ -89,19 +90,57 @@ class ResourceReaderTest(unittest.TestCase):
         self.assertEqual(res.id, id)
         self.assertEqual(res.name, name)
 
-    def test_empty_resource_fork(self):
+    @staticmethod
+    def _make_empty_resource_fork():
         # Apple Resource Fork spec stores (numTypes - 1) = 0xFFFF for an empty fork.
         data_offset = 0x100
         map_offset = 0x100
         # Resource map: 22 reserved bytes + 2 attr + 2 typeListOffset (28) + 2 nameListOffset (30) + 2 numTypes (0xFFFF)
         res_map = (
-            b"\x00" * 22
-            + struct.pack(">HHH", 0, 28, 30)
-            + struct.pack(">H", 0xFFFF)
+            b"\x00" * 22 + struct.pack(">HHH", 0, 28, 30) + struct.pack(">H", 0xFFFF)
         )
         header = struct.pack(">LLLL", data_offset, map_offset, 0, len(res_map))
-        fork = header + b"\x00" * (data_offset - len(header)) + res_map
+        return header + b"\x00" * (data_offset - len(header)) + res_map
+
+    def test_empty_resource_fork(self):
+        fork = self._make_empty_resource_fork()
         reader = ResourceReader(BytesIO(fork))
+        self.assertEqual(len(reader), 0)
+        self.assertEqual(reader.types, [])
+
+    def test_empty_named_fork_falls_back_to_data_fork(self):
+        empty_fork = self._make_empty_resource_fork()
+        with (
+            mock.patch.object(
+                ResourceReader,
+                "openResourceFork",
+                return_value=BytesIO(empty_fork),
+            ),
+            mock.patch.object(
+                ResourceReader,
+                "openDataFork",
+                return_value=BytesIO(TEST_RSRC_FORK),
+            ),
+        ):
+            reader = ResourceReader("dummy.dfont")
+        resources = [res for typ in reader.keys() for res in reader[typ]]
+        self.assertExpected(resources)
+
+    def test_empty_named_fork_without_data_fork_resources(self):
+        empty_fork = self._make_empty_resource_fork()
+        with (
+            mock.patch.object(
+                ResourceReader,
+                "openResourceFork",
+                return_value=BytesIO(empty_fork),
+            ),
+            mock.patch.object(
+                ResourceReader,
+                "openDataFork",
+                return_value=BytesIO(b""),
+            ),
+        ):
+            reader = ResourceReader("dummy.rsrc")
         self.assertEqual(len(reader), 0)
         self.assertEqual(reader.types, [])
 
