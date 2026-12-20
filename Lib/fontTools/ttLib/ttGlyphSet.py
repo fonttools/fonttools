@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from contextlib import contextmanager
-from copy import copy, deepcopy
+from copy import copy
 from types import SimpleNamespace
 from fontTools.misc.vector import Vector
 from fontTools.misc.fixedTools import otRound, fixedToFloat as fi2fl
@@ -196,10 +196,27 @@ class _TTGlyphSetVARC(_TTGlyphSet):
             vMetricsTag=glyphSet._vMetricsTag,
         )
         self.varcTable = font["VARC"].table
+        self._firstLookup = True
+        self._coverageIndexed = False
 
     def __getitem__(self, glyphName):
-        varc = self.varcTable
-        if glyphName not in varc.Coverage.glyphs:
+        if self._firstLookup:
+            # Avoid building the full index for a single glyph.
+            self._firstLookup = False
+            try:
+                idx = self.varcTable.Coverage.glyphs.index(glyphName)
+            except ValueError:
+                return self.glyphSet[glyphName]
+            if glyphName in self.glyphsMapping:
+                self.glyphsMapping[glyphName] = idx
+        elif not self._coverageIndexed:
+            # Reuse the glyph-order mapping for coverage indices. Leave the
+            # composite glyph records lazy until a glyph is drawn.
+            for i, name in enumerate(self.varcTable.Coverage.glyphs):
+                if name in self.glyphsMapping and self.glyphsMapping[name] is None:
+                    self.glyphsMapping[name] = i
+            self._coverageIndexed = True
+        if self.glyphsMapping.get(glyphName) is None:
             return self.glyphSet[glyphName]
         return _TTGlyphVARC(self, glyphName)
 
@@ -431,7 +448,7 @@ class _TTGlyphVARC(_TTGlyph):
 
         glyphSet = self.glyphSet
         varc = glyphSet.varcTable
-        idx = varc.Coverage.glyphs.index(self.name)
+        idx = glyphSet.glyphsMapping[self.name]
         glyph = varc.VarCompositeGlyphs.VarCompositeGlyph[idx]
 
         from fontTools.varLib.multiVarStore import MultiVarStoreInstancer
@@ -464,7 +481,9 @@ class _TTGlyphVARC(_TTGlyph):
 
             if comp.transformVarIndex != NO_VARIATION_INDEX:
                 deltas = instancer[comp.transformVarIndex]
-                comp = deepcopy(comp)
+                # applyTransformDeltas only mutates the transform.
+                comp = copy(comp)
+                comp.transform = copy(comp.transform)
                 comp.applyTransformDeltas(deltas)
             transform = comp.transform
 
