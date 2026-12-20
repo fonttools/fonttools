@@ -856,6 +856,20 @@ class TTGlyphSetTest(object):
         glyph.drawPoints(pen)
         assert pen.value
 
+    def test_glyphset_varComposite_transform_deltas_do_not_accumulate(self):
+        font = TTFont(self.getpath("varc-6868.ttf"))
+        default = font.getGlyphSet()["uni6868"]
+        bold = font.getGlyphSet(location={"wght": 1.0}, normalized=True)["uni6868"]
+
+        transforms = []
+        for glyph in (default, bold, bold, default):
+            pen = RecordingPen()
+            glyph.draw(pen)
+            transforms.append(pen.value[0][1][1])
+
+        # Subsequent draws must also leave previously recorded transforms intact.
+        assert [t.translateX for t in transforms] == [198, 117, 117, 198]
+
     def test_glyphset_varComposite2(self):
         # This test font has axis variations
 

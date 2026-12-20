@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from contextlib import contextmanager
-from copy import copy, deepcopy
+from copy import copy
 from types import SimpleNamespace
 from fontTools.misc.vector import Vector
 from fontTools.misc.fixedTools import otRound, fixedToFloat as fi2fl
@@ -471,7 +471,9 @@ class _TTGlyphVARC(_TTGlyph):
 
             if comp.transformVarIndex != NO_VARIATION_INDEX:
                 deltas = instancer[comp.transformVarIndex]
-                comp = deepcopy(comp)
+                # applyTransformDeltas only mutates the transform.
+                comp = copy(comp)
+                comp.transform = copy(comp.transform)
                 comp.applyTransformDeltas(deltas)
             transform = comp.transform
 
