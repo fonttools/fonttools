@@ -243,6 +243,11 @@ def test_script_name():
     assert unicodedata.script_name("Latn") == "Latin"
     assert unicodedata.script_name("Zyyy") == "Common"
     assert unicodedata.script_name("Zzzz") == "Unknown"
+    # ISO 15924 special codes not in UCD PropertyValueAliases.txt
+    assert unicodedata.script_name("Zmth") == "Mathematical notation"
+    assert unicodedata.script_name("Zsye") == "Symbols (Emoji variant)"
+    assert unicodedata.script_name("Zsym") == "Symbols"
+    assert unicodedata.script_name("Zxxx") == "Code for unwritten documents"
     # underscores in long names are replaced by spaces
     assert unicodedata.script_name("Egyp") == "Egyptian Hieroglyphs"
 
@@ -255,6 +260,10 @@ def test_script_code():
     assert unicodedata.script_code("Latin") == "Latn"
     assert unicodedata.script_code("Common") == "Zyyy"
     assert unicodedata.script_code("Unknown") == "Zzzz"
+    assert unicodedata.script_code("Mathematical notation") == "Zmth"
+    assert unicodedata.script_code("Symbols (Emoji variant)") == "Zsye"
+    assert unicodedata.script_code("Symbols") == "Zsym"
+    assert unicodedata.script_code("Code for unwritten documents") == "Zxxx"
     # case, whitespace, underscores and hyphens are ignored
     assert unicodedata.script_code("Egyptian Hieroglyphs") == "Egyp"
     assert unicodedata.script_code("Egyptian_Hieroglyphs") == "Egyp"
@@ -319,6 +328,9 @@ def test_ot_tags_from_script():
     assert unicodedata.ot_tags_from_script("Zmth") == ["math"]
     # special script codes map to DFLT
     assert unicodedata.ot_tags_from_script("Zinh") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zsye") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zsym") == ["DFLT"]
+    assert unicodedata.ot_tags_from_script("Zxxx") == ["DFLT"]
     assert unicodedata.ot_tags_from_script("Zyyy") == ["DFLT"]
     assert unicodedata.ot_tags_from_script("Zzzz") == ["DFLT"]
     # this is invalid or unknown
@@ -340,6 +352,13 @@ def test_ot_tag_to_script():
     assert unicodedata.ot_tag_to_script("lao ") == "Laoo"
     assert unicodedata.ot_tag_to_script("yi") == "Yiii"
     assert unicodedata.ot_tag_to_script("math") == "Zmth"
+    assert unicodedata.ot_tag_to_script("zmth") is None
+    assert unicodedata.ot_tag_to_script("Zmth") is None
+    assert unicodedata.ot_tag_to_script("zsye") is None
+    assert unicodedata.ot_tag_to_script("zsym") is None
+    assert unicodedata.ot_tag_to_script("zxxx") is None
+    assert unicodedata.ot_tag_to_script("zxx ") is None
+    assert unicodedata.ot_tag_to_script("zx  ") is None
     # both 'hang' and 'jamo' tags map to the Hangul script
     assert unicodedata.ot_tag_to_script("hang") == "Hang"
     assert unicodedata.ot_tag_to_script("jamo") == "Hang"

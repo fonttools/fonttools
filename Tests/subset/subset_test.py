@@ -11,6 +11,7 @@ from fontTools.ttLib import TTFont, getTableClass, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.tables import otTables as ot
+from fontTools.ttLib.tables import sbixGlyph, sbixStrike
 from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
 from fontTools.ttLib.tables.E_B_D_T_ import (
     EbdtComponent,
@@ -706,6 +707,61 @@ class SubsetTest:
         subset.main([fontpath, "--gids=0,1", "--output-file=%s" % subsetpath])
         subsetfont = TTFont(subsetpath)
         self.expect_ttx(subsetfont, self.getpath("expect_sbix.ttx"), ["sbix"])
+
+    @pytest.mark.parametrize("graphic_type", ["dupe", "flip"])
+    def test_sbix_reference(self, graphic_type):
+        font = TTFont()
+        font.importXML(self.getpath("sbix.ttx"))
+        # Only one strike uses Y's bitmap for X.
+        glyphs = font["sbix"].strikes[20].glyphs
+        glyphs["X"].graphicType = graphic_type
+        glyphs["X"].referenceGlyphName = "Y"
+        glyphs["X"].imageData = None
+        image = glyphs["Y"].imageData
+        fontpath = self.temp_path(".ttf")
+        font.save(fontpath)
+
+        subsetpath = self.temp_path(".ttf")
+        subset.main([fontpath, "--text=X", "--output-file=%s" % subsetpath])
+        with TTFont(subsetpath) as result:
+            assert result.getBestCmap() == {ord("X"): "X"}
+            glyphs = result["sbix"].strikes[20].glyphs
+            assert glyphs["X"].graphicType == graphic_type
+            assert glyphs[glyphs["X"].referenceGlyphName].imageData == image
+
+    @pytest.mark.parametrize("first, second", [("dupe", "flip"), ("flip", "dupe")])
+    def test_sbix_reference_chain(self, first, second):
+        # A reuses B's bitmap, which reuses C's. Only A is requested.
+        glyph_order = [".notdef", "A", "B", "C"]
+        fb = FontBuilder(1000, isTTF=True)
+        fb.setupGlyphOrder(glyph_order)
+        fb.setupCharacterMap({ord("A"): "A"})
+        fb.setupGlyf({name: Glyph() for name in glyph_order})
+        fb.setupHorizontalMetrics({name: (500, 0) for name in glyph_order})
+        fb.setupHorizontalHeader()
+        fb.setupNameTable({"familyName": "Test", "styleName": "Regular"})
+        fb.setupOS2()
+        fb.setupPost()
+        strike = sbixStrike.Strike(ppem=20)
+        strike.glyphs = {
+            "A": sbixGlyph.Glyph("A", referenceGlyphName="B", graphicType=first),
+            "B": sbixGlyph.Glyph("B", referenceGlyphName="C", graphicType=second),
+            "C": sbixGlyph.Glyph("C", graphicType="png ", imageData=b"bitmap"),
+        }
+        fb.font["sbix"] = newTable("sbix")
+        fb.font["sbix"].strikes = {20: strike}
+        fontpath = self.temp_path(".ttf")
+        fb.save(fontpath)
+
+        subsetpath = self.temp_path(".ttf")
+        subset.main([fontpath, "--text=A", "--output-file=%s" % subsetpath])
+        with TTFont(subsetpath) as result:
+            assert result.getBestCmap() == {ord("A"): "A"}
+            glyphs = result["sbix"].strikes[20].glyphs
+            assert glyphs["A"].graphicType == first
+            middle = glyphs[glyphs["A"].referenceGlyphName]
+            assert middle.graphicType == second
+            assert glyphs[middle.referenceGlyphName].imageData == b"bitmap"
 
     def test_varComposite(self):
         fontpath = self.getpath("..", "..", "ttLib", "data", "varc-ac00-ac01.ttf")

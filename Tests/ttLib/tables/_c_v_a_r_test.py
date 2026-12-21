@@ -98,6 +98,20 @@ class CVARTableTest(unittest.TestCase):
         with self.assertRaisesRegex(TTLibError, "more than 32767 point numbers"):
             font.save(BytesIO())
 
+    def test_save_too_many_tuple_variations(self):
+        tables, cvar = self.makeFont()
+        font = TTFont()
+        for tag, table in tables.items():
+            font[tag] = table
+        font["cvt "].values = array.array("h", [0] * 5)
+        cvar.variations = [
+            TupleVariation({"wght": (0.0, 1.0, 1.0)}, [1, 2, 3, 4, 5])
+        ] * 0x1000
+        with self.assertRaisesRegex(
+            TTLibError, "Cannot encode more than 4095 tuple variations"
+        ):
+            font.save(BytesIO())
+
     def test_compile_shared_points(self):
         font, cvar = self.makeFont()
         cvar.variations = CVAR_VARIATIONS

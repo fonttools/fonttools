@@ -69,9 +69,12 @@ class Qu2CuPen(ContourFilterPen):
                 self.all_cubic or (len(args) > 2 and args[-1] is not None)
             ):
                 if args[-1] is None:
-                    raise NotImplementedError(
-                        "oncurve-less contours with all_cubic not implemented"
-                    )
+                    # As in BasePen.qCurveTo, make the implied start point explicit.
+                    x0, y0 = args[-2]
+                    x1, y1 = args[0]
+                    currentPt = (0.5 * (x0 + x1), 0.5 * (y0 + y1))
+                    newContour.append(("moveTo", (currentPt,)))
+                    args = args[:-1] + (currentPt,)
                 quadratics.append((currentPt,) + args)
             else:
                 if quadratics:

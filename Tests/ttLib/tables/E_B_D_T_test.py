@@ -1,10 +1,16 @@
+from io import BytesIO
 import struct
 
 import pytest
 
+from fontTools.misc.xmlWriter import XMLWriter
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import C_B_D_T_, E_B_D_T_
-from fontTools.ttLib.tables.E_B_D_T_ import _extFileName, _writeExtFileImageData
+from fontTools.ttLib.tables.E_B_D_T_ import (
+    EbdtComponent,
+    _extFileName,
+    _writeExtFileImageData,
+)
 
 
 class _Writer:
@@ -167,3 +173,33 @@ def test_lazy_bitmap_metrics_and_edited_metrics_are_preserved(bitmap_glyph):
     assert not hasattr(glyph, "missing_attribute")
     assert glyph.metrics.width == 7
     assert glyph.compile(font) == data[:1] + b"\x07" + data[2:]
+
+
+def test_ebdt_component_xml_roundtrip():
+    component = EbdtComponent()
+    component.name = "A"
+    component.xOffset = -2
+    component.yOffset = 3
+
+    buf = BytesIO()
+    writer = XMLWriter(buf)
+    component.toXML(writer, None)
+    xml_out = buf.getvalue().decode("utf-8")
+    assert '<ebdtComponent name="A">' in xml_out
+    assert '<xOffset value="-2"/>' in xml_out
+    assert '<yOffset value="3"/>' in xml_out
+    assert "glyphCode" not in xml_out
+
+    parsed = EbdtComponent()
+    parsed.fromXML(
+        "ebdtComponent",
+        {"name": "A"},
+        [
+            ("xOffset", {"value": "-2"}, []),
+            ("yOffset", {"value": "3"}, []),
+        ],
+        None,
+    )
+    assert parsed.name == "A"
+    assert parsed.xOffset == -2
+    assert parsed.yOffset == 3
