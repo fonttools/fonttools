@@ -1,6 +1,7 @@
 from io import BytesIO
 import os
 import unittest
+from xml.etree import ElementTree
 from fontTools.misc.textTools import bytesjoin, tobytes
 from fontTools.misc.xmlWriter import XMLWriter
 
@@ -134,6 +135,22 @@ class TestXMLWriter(unittest.TestCase):
             HEADER + b"two lines&#13;\nseparated by Windows line endings",
             writer.file.getvalue(),
         )
+
+    def test_newline_in_attribute_escaped(self):
+        writer = XMLWriter(BytesIO())
+        writer.simpletag("x", value="two\nlines")
+        self.assertEqual(HEADER + b'<x value="two&#10;lines"/>', writer.file.getvalue())
+
+    def test_tab_in_attribute_escaped(self):
+        writer = XMLWriter(BytesIO())
+        writer.simpletag("x", value="a\tb")
+        self.assertEqual(HEADER + b'<x value="a&#9;b"/>', writer.file.getvalue())
+
+    def test_attribute_whitespace_survives_parsing(self):
+        writer = XMLWriter(BytesIO())
+        writer.simpletag("x", value="a\nb\tc")
+        root = ElementTree.fromstring(writer.file.getvalue())
+        self.assertEqual("a\nb\tc", root.get("value"))
 
     def test_newlinestr(self):
         header = b'<?xml version="1.0" encoding="UTF-8"?>'

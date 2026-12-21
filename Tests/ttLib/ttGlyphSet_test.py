@@ -396,6 +396,33 @@ class TTGlyphSetTest(object):
 
         assert actual == expected, (locations, actual, expected)
 
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_glyphset_varComposite_sparse_coverage(self, reverse):
+        font = TTFont(self.getpath("varc-ac00-ac01.ttf"), lazy=True)
+        glyphset = font.getGlyphSet()
+
+        # Coverage indices differ from glyph IDs. Start with either a
+        # covered or an uncovered glyph, and include coverage index zero.
+        cases = [
+            ("glyph00009", "glyph00010"),
+            ("uniAC00", "glyph00003"),
+            ("glyph00005", "glyph00006"),
+            ("glyph00004", None),
+        ]
+        if reverse:
+            cases.reverse()
+        for name, component in cases:
+            pen = RecordingPen()
+            glyphset[name].draw(pen)
+            op, args = pen.value[0]
+            if component is None:
+                assert op == "moveTo"
+            else:
+                assert op == "addVarComponent"
+                assert args[0] == component
+
+        assert list(glyphset) == font.getGlyphOrder()
+
     def test_glyphset_varComposite_components(self):
         font = TTFont(self.getpath("varc-ac00-ac01.ttf"))
         glyphset = font.getGlyphSet()
@@ -833,6 +860,20 @@ class TTGlyphSetTest(object):
         pen = RecordingPointPen()
         glyph.drawPoints(pen)
         assert pen.value
+
+    def test_glyphset_varComposite_transform_deltas_do_not_accumulate(self):
+        font = TTFont(self.getpath("varc-6868.ttf"))
+        default = font.getGlyphSet()["uni6868"]
+        bold = font.getGlyphSet(location={"wght": 1.0}, normalized=True)["uni6868"]
+
+        transforms = []
+        for glyph in (default, bold, bold, default):
+            pen = RecordingPen()
+            glyph.draw(pen)
+            transforms.append(pen.value[0][1][1])
+
+        # Subsequent draws must also leave previously recorded transforms intact.
+        assert [t.translateX for t in transforms] == [198, 117, 117, 198]
 
     def test_glyphset_varComposite2(self):
         # This test font has axis variations

@@ -2043,7 +2043,25 @@ def subset_glyphs(self, s):
 
 
 @_add_method(ttLib.getTableClass("sbix"))
+def closure_glyphs(self, s):
+    pending = list(s.glyphs)
+    while pending:
+        name = pending.pop()
+        for strike in self.strikes.values():
+            glyph = strike.glyphs.get(name)
+            if glyph is None or not glyph.is_reference_type():
+                continue
+            target = glyph.referenceGlyphName
+            if target not in s.glyphs:
+                s.glyphs.add(target)
+                pending.append(target)
+
+
+@_add_method(ttLib.getTableClass("sbix"))
 def subset_glyphs(self, s):
+    # As for COLR, don't pull in bitmaps of outline components added
+    # after sbix closure. Their references may not be in the subset.
+    s.glyphs = s.glyphs_sbixed
     for strike in self.strikes.values():
         strike.glyphs = {g: strike.glyphs[g] for g in s.glyphs if g in strike.glyphs}
 
@@ -3929,7 +3947,7 @@ class Subsetter(object):
                 log.glyphs(self.glyphs, font=font)
         self.glyphs_gsubed = frozenset(self.glyphs)
 
-        for table in ("COLR", "bsln"):
+        for table in ("COLR", "sbix", "bsln"):
             if table in font:
                 with timer("close glyph list over '%s'" % table):
                     log.info(

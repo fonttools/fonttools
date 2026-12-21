@@ -81,6 +81,21 @@ class postTest(unittest.TestCase):
             table.getGlyphOrder(), ["glyph00000", "glyph00001", "glyph00002"]
         )
 
+    def test_format_4_duplicate_codes(self):
+        data = deHexStr("0004 0000") + bytes(28) + deHexStr("FFFF 0041 0041 4E00 4E00")
+        font = FakeFont(["glyph00000", "A", "A.1", "uni4E00", "uni4E00.1"])
+        font["maxp"] = FakeMaxp(5)
+        table = newTable("post")
+        table.decompile(data, font)
+        self.assertEqual(table.getGlyphOrder(), font.getGlyphOrder())
+        self.assertEqual(table.compile(font), data)
+
+    def test_format_4_without_mapping(self):
+        font = FakeFont(["A#1", "uni4E00#1", "A.alt"])
+        font["maxp"] = FakeMaxp(3)
+        table = newTable("post")
+        self.assertEqual(table.encode_format_4_0(font), deHexStr("0041 4E00 FFFF"))
+
 
 if __name__ == "__main__":
     import sys

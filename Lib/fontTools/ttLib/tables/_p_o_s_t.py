@@ -206,12 +206,13 @@ class table__p_o_s_t(DefaultTable.DefaultTable):
         glyphOrder = ttFont.getGlyphOrder()
         assert len(glyphOrder) == numGlyphs
         indices = array.array("H")
-        for glyphID in glyphOrder:
-            glyphID = glyphID.split("#")[0]
-            if glyphID in agl.AGL2UV:
-                indices.append(agl.AGL2UV[glyphID])
-            elif len(glyphID) == 7 and glyphID[:3] == "uni":
-                indices.append(int(glyphID[3:], 16))
+        mapping = getattr(self, "mapping", {})
+        for glyphName in glyphOrder:
+            psName = mapping.get(glyphName, glyphName).split("#")[0]
+            if psName in agl.AGL2UV:
+                indices.append(agl.AGL2UV[psName])
+            elif len(psName) == 7 and psName[:3] == "uni":
+                indices.append(int(psName[3:], 16))
             else:
                 indices.append(0xFFFF)
         if sys.byteorder != "big":

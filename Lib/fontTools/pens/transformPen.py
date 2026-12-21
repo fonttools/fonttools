@@ -102,13 +102,3 @@ class TransformPointPen(FilterPointPen):
     def addComponent(self, baseGlyphName, transformation, **kwargs):
         transformation = self._transformation.transform(transformation)
         self._outPen.addComponent(baseGlyphName, transformation, **kwargs)
-
-
-if __name__ == "__main__":
-    from fontTools.pens.basePen import _TestPen
-
-    pen = TransformPen(_TestPen(None), (2, 0, 0.5, 2, -10, 0))
-    pen.moveTo((0, 0))
-    pen.lineTo((0, 100))
-    pen.curveTo((50, 75), (60, 50), (50, 25), (0, 0))
-    pen.closePath()

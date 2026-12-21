@@ -42,13 +42,3 @@ class TeePen(AbstractPen):
     def addComponent(self, glyphName, transformation):
         for pen in self.pens:
             pen.addComponent(glyphName, transformation)
-
-
-if __name__ == "__main__":
-    from fontTools.pens.basePen import _TestPen
-
-    pen = TeePen(_TestPen(), _TestPen())
-    pen.moveTo((0, 0))
-    pen.lineTo((0, 100))
-    pen.curveTo((50, 75), (60, 50), (50, 25))
-    pen.closePath()
