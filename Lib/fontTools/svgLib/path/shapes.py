@@ -78,6 +78,8 @@ def _transform(raw_value):
         if not match:
             raise ValueError("invalid transform: %r" % raw_value)
         pos = match.end()
+        if pos == len(raw_value) and match.group(0).endswith(","):
+            raise ValueError("invalid transform: %r" % raw_value)
         name = match.group(1)
         args = _parse_numbers(match.group(2))
         if len(args) not in _TRANSFORM_NARGS[name]:
@@ -99,7 +101,7 @@ def _transform(raw_value):
             t = t.skew(math.radians(args[0]), 0)
         else:  # skewY
             t = t.skew(0, math.radians(args[0]))
-    return tuple(t)
+    return tuple(float(v) for v in t)
 
 
 class PathBuilder(object):

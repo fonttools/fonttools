@@ -128,7 +128,9 @@ def test_el_to_path(svg_xml, expected_path, expected_transform):
     ],
 )
 def test_transform(raw_value, expected):
-    assert shapes._transform(raw_value) == pytest.approx(expected)
+    result = shapes._transform(raw_value)
+    assert result == pytest.approx(expected)
+    assert all(type(v) is float for v in result)
 
 
 @pytest.mark.parametrize(
@@ -148,6 +150,11 @@ def test_transform(raw_value, expected):
         "translate(1,2,)",
         "translate(,1)",
         "scale(1e)",
+        "scale(2e)",
+        "matrix(1 0 0 1 10% 20%)",
+        # a comma must separate two functions, not end the list
+        "translate(1),",
+        "translate(1) , ",
     ],
 )
 def test_transform_invalid(raw_value):
