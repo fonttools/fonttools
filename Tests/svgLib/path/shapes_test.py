@@ -110,6 +110,8 @@ def test_el_to_path(svg_xml, expected_path, expected_transform):
         ("translate(10)", (1, 0, 0, 1, 10, 0)),
         ("translate(10, -20)", (1, 0, 0, 1, 10, -20)),
         ("translate(10-20)", (1, 0, 0, 1, 10, -20)),
+        ("translate(1.5.5)", (1, 0, 0, 1, 1.5, 0.5)),
+        ("translate( 1 ,2 )", (1, 0, 0, 1, 1, 2)),
         ("scale(2)", (2, 0, 0, 2, 0, 0)),
         ("scale(2 3)", (2, 0, 0, 3, 0, 0)),
         ("scale(.5e1)", (5, 0, 0, 5, 0, 0)),
@@ -139,6 +141,13 @@ def test_transform(raw_value, expected):
         "skewX(1 2)",
         "perspective(1)",
         "scale(2) garbage",
+        # anything other than numbers and separators in the arguments
+        "translate(1px,2)",
+        "translate(a1 b2)",
+        "translate(1,,2)",
+        "translate(1,2,)",
+        "translate(,1)",
+        "scale(1e)",
     ],
 )
 def test_transform_invalid(raw_value):

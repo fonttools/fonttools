@@ -26,6 +26,7 @@ _TRANSFORM_FUNC_RE = re.compile(
     r"\s*(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)\s*,?"
 )
 _NUMBER_RE = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_COMMA_WSP_RE = re.compile(r"\s*,\s*|\s+")
 # Allowed number of arguments for each transform function.
 _TRANSFORM_NARGS = {
     "matrix": (6,),
@@ -35,6 +36,29 @@ _TRANSFORM_NARGS = {
     "skewX": (1,),
     "skewY": (1,),
 }
+
+
+def _parse_numbers(raw_args):
+    """Parse the arguments of a transform function: numbers separated by
+    whitespace and/or one comma. As in the SVG grammar, the separator may be
+    omitted where the next number starts with a sign or a dot, e.g. '10-20'.
+    Anything else (units, stray letters, repeated commas) raises ValueError.
+    """
+    raw_args = raw_args.strip()
+    args = []
+    pos = 0
+    while pos < len(raw_args):
+        match = _NUMBER_RE.match(raw_args, pos)
+        if not match:
+            raise ValueError("invalid transform arguments: %r" % raw_args)
+        args.append(float(match.group()))
+        pos = match.end()
+        sep = _COMMA_WSP_RE.match(raw_args, pos)
+        if sep:
+            pos = sep.end()
+            if pos == len(raw_args):
+                raise ValueError("invalid transform arguments: %r" % raw_args)
+    return args
 
 
 def _transform(raw_value):
@@ -55,7 +79,7 @@ def _transform(raw_value):
             raise ValueError("invalid transform: %r" % raw_value)
         pos = match.end()
         name = match.group(1)
-        args = [float(n) for n in _NUMBER_RE.findall(match.group(2))]
+        args = _parse_numbers(match.group(2))
         if len(args) not in _TRANSFORM_NARGS[name]:
             raise ValueError("wrong # of terms in %s" % match.group(0).strip())
         if name == "matrix":
