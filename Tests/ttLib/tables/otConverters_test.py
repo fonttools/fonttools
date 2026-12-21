@@ -549,10 +549,88 @@ class LazyListTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             tuple() + LazyList()
 
+    def test_negative_index(self):
+        loaded = []
+
+        def loader(i):
+            loaded.append(i)
+            return i * 10
+
+        ll = LazyList([loader, loader, loader])
+        self.assertEqual(20, ll[-1])
+        self.assertEqual([2], loaded)
+        self.assertEqual(20, ll[2])
+        self.assertEqual([2], loaded)
+        self.assertEqual(0, ll[-3])
+
+    def test_index_out_of_range(self):
+        def loader(i):
+            raise AssertionError("loader must not be called")
+
+        ll = LazyList([loader, loader])
+        with self.assertRaises(IndexError):
+            ll[2]
+        with self.assertRaises(IndexError):
+            ll[-3]
+
 
 def _readCFF2Index(data, lazy):
     conv = otConverters.CFF2Index("Item", None, None)
     return conv.read(OTTableReader(deHexStr(data)), TTFont(lazy=lazy), None)
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_CFF2Index_index_protocol(lazy):
+    class Last:
+        def __index__(self):
+            return -1
+
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A 01 02 03 04 05 06 07 08 09"
+    items = _readCFF2Index(data, lazy=lazy)
+    assert items[Last()] == b"\x09"
+    assert items[8] == b"\x09"
+    with pytest.raises(TypeError):
+        items[1.0]
+
+
+def test_lazy_index_equality():
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
+    items = _readCFF2Index(data, lazy=True)
+    eager = _readCFF2Index(data, lazy=False)
+
+    assert items != eager[:-1]
+    assert callable(items.data[0])
+    assert items != [b"\x00"] + eager[1:]
+    assert callable(items.data[1])  # Stop at the first mismatch.
+
+    assert items == _readCFF2Index(data, lazy=True)
+    assert eager == _readCFF2Index(data, lazy=True)
+
+
+def test_lazy_index_ordering():
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
+    items = _readCFF2Index(data, lazy=True)
+    larger = _readCFF2Index(data.replace("AA BB", "AA BC", 1), lazy=True)
+
+    assert items < larger
+    assert callable(items.data[2]) and callable(larger.data[2])
+
+    eager = _readCFF2Index(data, lazy=False)
+    assert eager[:-1] < items
+    assert _readCFF2Index(data, lazy=True) <= eager
+    assert _readCFF2Index(data, lazy=True) >= eager
+
+
+def test_lazy_index_search():
+    data = "00000009 01 01 02 03 04 05 06 07 08 09 0A AA BB CC DD EE FF AA BB CC"
+    items = _readCFF2Index(data, lazy=True)
+    assert b"\xbb" in items
+    assert callable(items.data[2])  # Membership stopped at the first match.
+    assert items.index(b"\xbb", -3) == 7
+    assert callable(items.data[8])
+    assert items.count(b"\xcc") == 2
+    with pytest.raises(ValueError):
+        items.index(b"\xbb", 2, 7)
 
 
 @pytest.mark.parametrize("lazy", [False, True, None])

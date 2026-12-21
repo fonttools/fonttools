@@ -67,6 +67,11 @@ the Assignment problem:
 * `munkres <https://pypi.python.org/pypi/munkres>`__: a pure-Python module that implements the Hungarian
   or Kuhn-Munkres algorithm.
 
+Graphical PDF, PostScript and HTML reports additionally require
+`Pycairo <https://pycairo.readthedocs.io/>`__, the Python bindings for Cairo.
+See the `Pycairo installation instructions <https://pycairo.readthedocs.io/en/latest/getting_started.html>`__
+for platform-specific Cairo prerequisites.
+
 *Extra:* ``interpolatable``
 
 

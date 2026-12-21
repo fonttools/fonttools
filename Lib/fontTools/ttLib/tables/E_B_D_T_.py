@@ -216,7 +216,7 @@ class EbdtComponent(object):
     def toXML(self, writer, ttFont):
         writer.begintag("ebdtComponent", [("name", self.name)])
         writer.newline()
-        for componentName in sstruct.getformat(ebdtComponentFormat)[1][1:]:
+        for componentName in list(sstruct.getformat(ebdtComponentFormat)[1])[1:]:
             writer.simpletag(componentName, value=getattr(self, componentName))
             writer.newline()
         writer.endtag("ebdtComponent")
@@ -224,7 +224,7 @@ class EbdtComponent(object):
 
     def fromXML(self, name, attrs, content, ttFont):
         self.name = attrs["name"]
-        componentNames = set(sstruct.getformat(ebdtComponentFormat)[1][1:])
+        componentNames = set(list(sstruct.getformat(ebdtComponentFormat)[1])[1:])
         for element in content:
             if not isinstance(element, tuple):
                 continue

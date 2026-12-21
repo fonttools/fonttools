@@ -751,6 +751,12 @@ def compileTupleVariationStore(
     }
 
     tupleVariationCount = len(variations)
+    if tupleVariationCount > TUPLE_COUNT_MASK:
+        raise TTLibError(
+            "Cannot encode more than %d tuple variations (got %d); the tuple "
+            "variation count field has only 12 bits available"
+            % (TUPLE_COUNT_MASK, tupleVariationCount)
+        )
     tuples = []
     data = []
 

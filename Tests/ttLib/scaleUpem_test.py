@@ -1,5 +1,7 @@
+from array import array
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.beyond64k import upper_tables
+from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.scaleUpem import ScalerVisitor, scale_upem
 from fontTools.ttLib.tables import otTables
 from fontTools.ttLib.scaleUpem import scale_upem
@@ -281,6 +283,48 @@ class ScaleUpemTest(unittest.TestCase):
 
         expected_ttx_path = self.get_path("I-512upem.ttx")
         self.expect_ttx(font, expected_ttx_path, tables)
+
+    def test_scale_upem_removes_tt_hinting(self):
+        font = TTFont(self.get_path("I.ttf"))
+        cvt = font["cvt "] = newTable("cvt ")
+        cvt.values = array("h", [80, 90])
+        fpgm = font["fpgm"] = newTable("fpgm")
+        fpgm.program = ttProgram.Program()
+        fpgm.program.fromAssembly(["PUSHB[ ]", "0", "POP[ ]"])
+        glyf = font["glyf"]
+        glyph = glyf["I"]
+        glyph.expand(glyf)
+        glyph.program = ttProgram.Program()
+        glyph.program.fromAssembly(["PUSHB[ ]", "0", "MDAP[1]"])
+
+        scale_upem(font, 1024)
+
+        # Hinting programs are written in font units and cannot be rescaled, so
+        # they are dropped instead of being left to describe the old UPM.
+        assert "cvt " not in font
+        assert "fpgm" not in font
+        assert "prep" not in font
+        assert font["glyf"]["I"].program.getBytecode() == b""
+        assert font["maxp"].maxZones == 1
+        assert font["head"].unitsPerEm == 1024
+
+    def test_scale_upem_removes_glyph_instructions_without_hint_tables(self):
+        font = TTFont(self.get_path("I.ttf"))
+        del font["prep"]
+        glyf = font["glyf"]
+        glyph = glyf["I"]
+        glyph.expand(glyf)
+        glyph.program = ttProgram.Program()
+        glyph.program.fromAssembly(["PUSHB[ ]", "0", "MDAP[1]"])
+
+        scale_upem(font, 1024)
+
+        assert font["glyf"]["I"].program.getBytecode() == b""
+
+    def test_scale_upem_keeps_tt_hinting_if_upem_does_not_change(self):
+        font = TTFont(self.get_path("I.ttf"))
+        scale_upem(font, font["head"].unitsPerEm)
+        assert "prep" in font
 
     def test_scale_upem_beyond64k_ttf(self):
         font = TTFont(self.get_path("I.ttf"))

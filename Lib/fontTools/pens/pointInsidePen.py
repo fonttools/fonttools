@@ -2,6 +2,7 @@
 for shapes.
 """
 
+from math import ulp
 from fontTools.pens.basePen import BasePen
 from fontTools.misc.bezierTools import solveQuadratic, solveCubic
 
@@ -117,8 +118,23 @@ class PointInsidePen(BasePen):
         cy = (y2 - dy) * 3.0
         by = (y3 - y2) * 3.0 - cy
         ay = y4 - dy - cy - by
-        solutions = sorted(solveCubic(ay, by, cy, dy - y))
-        solutions = [t for t in solutions if -0.0 <= t <= 1.0]
+        roots = solveCubic(ay, by, cy, dy - y)
+        if len(roots) == 3 and roots[0] == roots[1] == roots[2]:
+            # solveCubic can merge a tangent and a nearby crossing. If a
+            # stationary point lies on the ray, it accounts for two roots.
+            # The sum of all three is -by / ay.
+            tolerance = 4 * ulp(max(abs(ay), abs(by), abs(cy), abs(dy - y)))
+            for t in solveQuadratic(3 * ay, 2 * by, cy):
+                if abs(((ay * t + by) * t + cy) * t + (dy - y)) <= tolerance:
+                    # Interior tangencies don't cross. Include exact endpoint
+                    # hits separately, even if the recovered root rounded out.
+                    roots = [-by / ay - 2 * t]
+                    if y1 == y:
+                        roots.append(0)
+                    if y4 == y:
+                        roots.append(1)
+                    break
+        solutions = sorted({t for t in roots if 0 <= t <= 1})
         if not solutions:
             return
 
@@ -127,40 +143,22 @@ class PointInsidePen(BasePen):
         bx = (x3 - x2) * 3.0 - cx
         ax = x4 - dx - cx - bx
 
+        # solveCubic rounds roots, so a tangent can have a nonzero slope at
+        # the returned t. Check which side of the ray each interval is on.
+        # At endpoints use the same half-open convention as _lineTo.
         above = y1 >= y
-        lastT = None
-        for t in solutions:
-            if t == lastT:
-                continue
-            lastT = t
-            t2 = t * t
-            t3 = t2 * t
-
-            direction = 3 * ay * t2 + 2 * by * t + cy
-            incomingGoingUp = outgoingGoingUp = direction > 0.0
-            if direction == 0.0:
-                direction = 6 * ay * t + 2 * by
-                outgoingGoingUp = direction > 0.0
-                incomingGoingUp = not outgoingGoingUp
-                if direction == 0.0:
-                    direction = ay
-                    incomingGoingUp = outgoingGoingUp = direction > 0.0
-
-            xt = ax * t3 + bx * t2 + cx * t + dx
-            if xt < x:
-                continue
-
-            if t in (0.0, -0.0):
-                if not outgoingGoingUp:
-                    self._addIntersection(outgoingGoingUp)
-            elif t == 1.0:
-                if incomingGoingUp:
-                    self._addIntersection(incomingGoingUp)
+        for i, t in enumerate(solutions):
+            if i + 1 < len(solutions):
+                mid = (t + solutions[i + 1]) / 2
+                nextAbove = ((ay * mid + by) * mid + cy) * mid >= y - dy
             else:
-                if incomingGoingUp == outgoingGoingUp:
-                    self._addIntersection(outgoingGoingUp)
-                # else:
-                #   we're not really intersecting, merely touching
+                nextAbove = y4 >= y
+            if above == nextAbove:
+                continue
+            above = nextAbove
+            xt = ((ax * t + bx) * t + cx) * t + dx
+            if xt >= x:
+                self._addIntersection(above)
 
     def _qCurveToOne_unfinished(self, bcp, point):
         # XXX need to finish this, for now doing it through a cubic

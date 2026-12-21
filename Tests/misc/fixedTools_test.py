@@ -6,6 +6,7 @@ from fontTools.misc.fixedTools import (
     strToFixed,
     strToFixedToFloat,
 )
+from fontTools.misc.roundTools import nearestMultipleShortestRepr, otRound
 import unittest
 
 
@@ -78,6 +79,17 @@ class FixedToolsTest(unittest.TestCase):
     def test_fixedToFloat_return_float(self):
         value = fixedToFloat(16384, 14)
         self.assertIsInstance(value, float)
+
+    def test_nearestMultipleShortestRepr_rounds_to_zero(self):
+        for value in (1e-6, -1e-6, 3e-5, -3e-5, -0.5 / (1 << 14)):
+            self.assertEqual("0.0", floatToFixedToStr(value, 14))
+        for value in (1e-7, -1e-7):
+            self.assertEqual("0.0", floatToFixedToStr(value, 16))
+        factor = 180.0 / (1 << 14)
+        for value in (0.005, -0.005):
+            res = nearestMultipleShortestRepr(value, factor)
+            self.assertEqual("0.0", res)
+            self.assertEqual(otRound(float(res) / factor), otRound(value / factor))
 
 
 if __name__ == "__main__":

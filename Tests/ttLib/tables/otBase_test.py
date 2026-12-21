@@ -3,7 +3,42 @@ from fontTools.misc.lazyTools import LazyList
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
 from fontTools.ttLib.tables.otBase import OTTableReader, OTTableWriter
+from io import BytesIO
+import logging
 import unittest
+
+import pytest
+
+
+@pytest.mark.parametrize("tag", ["GSUB", "GPOS"])
+def test_compile_feature_variations_version(tag, caplog):
+    caplog.set_level(logging.WARNING)
+    font = TTFont()
+    xml = f"""<ttFont><{tag}>
+        <Version value="0x00010001"/>
+        <ScriptList/><FeatureList/><LookupList/>
+        <FeatureVariations><Version value="0x00010000"/></FeatureVariations>
+    </{tag}></ttFont>"""
+    font.importXML(BytesIO(xml.encode()))
+    font.getTableData(tag)
+    assert not caplog.messages
+
+    table = font[tag].table
+    table.Version = 0x00010000
+    data = font.getTableData(tag)
+    assert caplog.record_tuples == [
+        (
+            "fontTools.ttLib.tables.otBase",
+            logging.WARNING,
+            f"Ignoring FeatureVariations in {tag} version 0x00010000 "
+            "(requires version 1.1 or later)",
+        )
+    ]
+
+    caplog.clear()
+    table.FeatureVariations = None
+    assert font.getTableData(tag) == data
+    assert not caplog.messages
 
 
 class BaseTableTest(unittest.TestCase):

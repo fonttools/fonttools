@@ -300,6 +300,11 @@ def ot_tag_to_script(tag):
     for i in range(2, 4):
         script_code += script_code[i - 1] if tag[i] == " " else tag[i]
 
-    if script_code not in Scripts.NAMES:
+    if script_code not in Scripts.NAMES or script_code in {
+        "Zmth",
+        "Zsye",
+        "Zsym",
+        "Zxxx",
+    }:
         return None
     return script_code

@@ -231,6 +231,17 @@ def test_split_variable_font_font_info(root_info, vf_info, expected_info):
     assert vf.lib == original_vf_lib
 
 
+@pytest.mark.parametrize("makeNames", [False, True])
+def test_split_variable_font_preserves_instance_label_locations(datadir, makeNames):
+    doc = DesignSpaceDocument.fromfile(datadir / "test_v5_decovar.designspace")
+
+    _, vf_doc = next(splitVariableFonts(doc, makeNames=makeNames))
+
+    assert [i.getFullDesignLocation(vf_doc) for i in vf_doc.instances] == [
+        i.getFullDesignLocation(doc) for i in doc.instances
+    ]
+
+
 def test_split_variable_font_preserves_zero_axis_default():
     doc = DesignSpaceDocument.fromstring("""\
         <designspace format="5.0">

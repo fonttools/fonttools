@@ -18,6 +18,7 @@ from fontTools.subset.util import _add_method, _uniq_sort
 from fontTools.subset.cff import *
 from fontTools.subset.svg import *
 from fontTools.varLib import varStore, multiVarStore  # For monkey-patching
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._n_a_m_e import NameRecordVisitor, makeName
 from fontTools.unicodedata import mirrored
 import sys
@@ -2042,7 +2043,25 @@ def subset_glyphs(self, s):
 
 
 @_add_method(ttLib.getTableClass("sbix"))
+def closure_glyphs(self, s):
+    pending = list(s.glyphs)
+    while pending:
+        name = pending.pop()
+        for strike in self.strikes.values():
+            glyph = strike.glyphs.get(name)
+            if glyph is None or not glyph.is_reference_type():
+                continue
+            target = glyph.referenceGlyphName
+            if target not in s.glyphs:
+                s.glyphs.add(target)
+                pending.append(target)
+
+
+@_add_method(ttLib.getTableClass("sbix"))
 def subset_glyphs(self, s):
+    # As for COLR, don't pull in bitmaps of outline components added
+    # after sbix closure. Their references may not be in the subset.
+    s.glyphs = s.glyphs_sbixed
     for strike in self.strikes.values():
         strike.glyphs = {g: strike.glyphs[g] for g in s.glyphs if g in strike.glyphs}
 
@@ -3381,10 +3400,34 @@ def subset_glyphs(self, s):
         else nonempty_tables
     )
     self.numSubTables = len(self.tables)
-    # TODO(behdad) Convert formats when needed.
-    # In particular, if we have a format=12 without non-BMP
-    # characters, convert it to format=4 if there's not one.
     return self.tableTag == "cmap" or bool(self.tables)
+
+
+@_add_method(ttLib.getTableClass("cmap"))
+def prune_post_subset(self, font, options):
+    # A format 12 subtable that only holds BMP codepoints becomes format 4
+    # when its BMP-only encoding is not there yet (#243). This runs after
+    # the glyph order is final; a subtable that format 4 cannot hold (a
+    # glyph ID above 0xFFFF, or more than 64 KiB of data) stays format 12.
+    bmp_encodings = {(0, 4): (0, 3), (3, 10): (3, 1)}
+    existing = {(t.platformID, t.platEncID, t.language) for t in self.tables}
+    for i, t in enumerate(self.tables):
+        enc = bmp_encodings.get((t.platformID, t.platEncID))
+        if enc is None or t.format != 12 or not t.cmap or max(t.cmap) > 0xFFFF:
+            continue
+        if (*enc, t.language) in existing:
+            continue
+        new = CmapSubtable.newSubtable(4)
+        new.platformID, new.platEncID = enc
+        new.language = t.language
+        new.cmap = dict(t.cmap)
+        try:
+            new.compile(font)
+        except (struct.error, OverflowError):
+            continue
+        self.tables[i] = new
+        existing.add((*enc, t.language))
+    return True
 
 
 @_add_method(ttLib.getTableClass("DSIG"))
@@ -3904,7 +3947,7 @@ class Subsetter(object):
                 log.glyphs(self.glyphs, font=font)
         self.glyphs_gsubed = frozenset(self.glyphs)
 
-        for table in ("COLR", "bsln"):
+        for table in ("COLR", "sbix", "bsln"):
             if table in font:
                 with timer("close glyph list over '%s'" % table):
                     log.info(
@@ -4125,7 +4168,7 @@ class Subsetter(object):
         return [t for t in tags if t != "GlyphOrder"]
 
     def subset(self, font):
-        with _compact_layout_tables(font):
+        with _compact_layout_tables(font, skip=self.options.drop_tables):
             self._prune_pre_subset(font)
             self._closure_glyphs(font)
             self._subset_glyphs(font)
