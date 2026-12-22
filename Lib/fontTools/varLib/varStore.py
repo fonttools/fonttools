@@ -537,6 +537,9 @@ def _merge_encodings(todo):
     # memory, so only queue the best partner j of each i. Merging removes
     # partners and appends new ones. If j is gone, its gain is still an upper
     # bound for i, so find the next partner only when (i, j) is popped.
+    #
+    # An encoding that keeps losing its best partner searches again each time,
+    # so contrived stores can be slower than when queueing every pair.
     todo = list(todo)
     numSorted = len(todo)
     remaining = set(range(numSorted))
