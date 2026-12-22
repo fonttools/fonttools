@@ -4,6 +4,7 @@ import fontTools.ttLib.tables.otBase
 from fontTools.misc.testTools import getXML, stripVariableItemsFromTTX
 from fontTools.misc.textTools import tobytes, tostr
 from fontTools import subset
+from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.boundsPen import BoundsPen
@@ -149,6 +150,25 @@ class SubsetTest:
         self.expect_ttx(
             subsetfont, self.getpath("expect_layout_scripts.ttx"), ["GPOS", "GSUB"]
         )
+
+    def test_layout_scripts_short_script_tag(self):
+        font = TTFont()
+        font.setGlyphOrder([".notdef", "a", "b"])
+        addOpenTypeFeaturesFromString(
+            font,
+            """
+            languagesystem lao dflt;
+            languagesystem lao AAA;
+            feature liga { sub a by b; } liga;
+            """,
+        )
+
+        font["GSUB"].subset_script_tags(["lao.dflt"])
+
+        [record] = font["GSUB"].table.ScriptList.ScriptRecord
+        assert record.ScriptTag == "lao "
+        assert record.Script.LangSysRecord == []
+        assert record.Script.DefaultLangSys is not None
 
     def test_no_notdef_outline_otf(self):
         fontpath = self.compile_font(self.getpath("TestOTF-Regular.ttx"), ".otf")
