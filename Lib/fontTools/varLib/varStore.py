@@ -476,18 +476,14 @@ class _Encoding(object):
         return cols
 
     def gain_from_merging(self, other_encoding):
-        combined_chars = other_encoding.chars | self.chars
-        combined_width = bit_count(combined_chars)
-        combined_columns = self.columns | other_encoding.columns
-        combined_overhead = _Encoding._characteristic_overhead(combined_columns)
-        combined_gain = (
-            +self.overhead
-            + other_encoding.overhead
-            - combined_overhead
+        """Returns how many bytes merging saves: the overhead of a VarData and
+        of each column in both, less the bytes added to the rows."""
+        combined_width = bit_count(self.chars | other_encoding.chars)
+        return (
+            self._characteristic_overhead(self.columns & other_encoding.columns)
             - (combined_width - self.width) * len(self.items)
             - (combined_width - other_encoding.width) * len(other_encoding.items)
         )
-        return combined_gain
 
 
 class _EncodingDict(dict):
@@ -528,6 +524,86 @@ class _EncodingDict(dict):
                 i <<= 4
 
         return chars
+
+
+def _merge_encodings(todo):
+    """Greedily merge encodings, as described in VarStore_optimize().
+
+    The encodings must be distinct and sorted by width_sort_key(). Returns the
+    ones that remain.
+    """
+    # Each step merges the pair i < j with the largest gain, and the smallest
+    # (i, j) if there are several. Queueing every pair takes a lot of time and
+    # memory, so only queue the best partner j of each i. Merging removes
+    # partners and appends new ones. If j is gone, its gain is still an upper
+    # bound for i, so find the next partner only when (i, j) is popped.
+    todo = list(todo)
+    numSorted = len(todo)
+    remaining = set(range(numSorted))
+    bestGains = [0] * numSorted
+    heap = []
+
+    def queueBestPartner(i):
+        encoding = todo[i]
+        bestGain = 0
+        partner = None
+        # Sharing all columns with j saves this much, but then each row of i
+        # still grows by at least the difference in width. The first numSorted
+        # encodings are sorted by width, so stop when no later one can win.
+        maxGain = encoding.overhead
+        rowCount = len(encoding.items)
+        for j in range(i + 1, numSorted):
+            other = todo[j]
+            if other is None:
+                continue
+            if maxGain - (other.width - encoding.width) * rowCount <= bestGain:
+                break
+            gain = encoding.gain_from_merging(other)
+            if gain > bestGain:
+                bestGain, partner = gain, j
+        for j in range(max(i + 1, numSorted), len(todo)):
+            other = todo[j]
+            if other is None:
+                continue
+            gain = encoding.gain_from_merging(other)
+            if gain > bestGain:
+                bestGain, partner = gain, j
+
+        bestGains[i] = bestGain
+        if partner is not None:
+            heappush(heap, (-bestGain, i, partner))
+
+    for i in range(numSorted):
+        queueBestPartner(i)
+
+    while heap:
+        negGain, i, j = heappop(heap)
+        if todo[i] is None or -negGain != bestGains[i]:
+            continue  # i was merged, or has found a better partner
+        if todo[j] is None:
+            queueBestPartner(i)
+            continue
+
+        # Combine the two encodings. The result cannot equal a remaining
+        # encoding: merging i into that one would have had a larger gain, as
+        # they share all columns of i and only the rows of i grow.
+        combined = _Encoding(todo[i].chars | todo[j].chars)
+        for k in (i, j):
+            combined.extend(todo[k].items)
+            todo[k] = None
+            remaining.remove(k)
+
+        for k in remaining:
+            gain = todo[k].gain_from_merging(combined)
+            if gain > bestGains[k]:
+                bestGains[k] = gain
+                heappush(heap, (-gain, k, len(todo)))
+
+        remaining.add(len(todo))
+        todo.append(combined)
+        bestGains.append(0)
+
+    return [encoding for encoding in todo if encoding is not None]
 
 
 def VarStore_optimize(self, use_NO_VARIATION_INDEX=True, quantization=1):
@@ -578,20 +654,22 @@ def VarStore_optimize(self, use_NO_VARIATION_INDEX=True, quantization=1):
     #   * The characteristic bitmap of the encoding, with higher-numbered
     #     columns compared first.
     #
-    # - Make a priority-queue of the gain from combining each two
-    #   encodings in the todo list. The priority queue is sorted by
-    #   decreasing gain. Only positive gains are included.
+    # - For each encoding in the todo list, find the later one that it gains
+    #   most from combining with. Put these pairs in a priority queue sorted
+    #   by decreasing gain. Only positive gains are included.
     #
     # - While priority queue is not empty:
     #   - Pop the first item from the priority queue,
+    #   - If its second encoding is no longer in the todo list, find the
+    #     best remaining one for the first encoding, and queue that pair,
+    #     and continue,
     #   - Merge the two encodings it represents,
     #   - Remove the two encodings from the todo list,
-    #   - Insert positive gains from combining the new encoding with
-    #     all existing todo list items into the priority queue,
-    #   - If a todo list item with the same characteristic bitmap as
-    #     the new encoding exists, remove it from the todo list and
-    #     merge it into the new encoding.
-    #   - Insert the new encoding into the todo list,
+    #   - Pair the new encoding with each todo list item that gains more from
+    #     it than from its best so far, and queue these pairs,
+    #   - Append the new encoding to the todo list.
+    #
+    #   This merges the same encodings as queueing all pairs would.
     #
     # - Encode all remaining items in the todo list.
     #
@@ -642,48 +720,7 @@ def VarStore_optimize(self, use_NO_VARIATION_INDEX=True, quantization=1):
     todo = sorted(encodings.values(), key=_Encoding.width_sort_key)
     del encodings
 
-    # Repeatedly pick two best encodings to combine, and combine them.
-
-    heap = []
-    for i, encoding in enumerate(todo):
-        for j in range(i + 1, len(todo)):
-            other_encoding = todo[j]
-            combining_gain = encoding.gain_from_merging(other_encoding)
-            if combining_gain > 0:
-                heappush(heap, (-combining_gain, i, j))
-
-    while heap:
-        _, i, j = heappop(heap)
-        if todo[i] is None or todo[j] is None:
-            continue
-
-        encoding, other_encoding = todo[i], todo[j]
-        todo[i], todo[j] = None, None
-
-        # Combine the two encodings
-        combined_chars = other_encoding.chars | encoding.chars
-        combined_encoding = _Encoding(combined_chars)
-        combined_encoding.extend(encoding.items)
-        combined_encoding.extend(other_encoding.items)
-
-        for k, enc in enumerate(todo):
-            if enc is None:
-                continue
-
-            # In the unlikely event that the same encoding exists already,
-            # combine it.
-            if enc.chars == combined_chars:
-                combined_encoding.extend(enc.items)
-                todo[k] = None
-                continue
-
-            combining_gain = combined_encoding.gain_from_merging(enc)
-            if combining_gain > 0:
-                heappush(heap, (-combining_gain, k, len(todo)))
-
-        todo.append(combined_encoding)
-
-    encodings = [encoding for encoding in todo if encoding is not None]
+    encodings = _merge_encodings(todo)
 
     # Assemble final store.
     back_mapping = {}  # Mapping from full rows to new VarIdxes
