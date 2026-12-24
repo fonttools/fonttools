@@ -368,7 +368,7 @@ class table_O_S_2f_2(DefaultTable.DefaultTable):
             elif 32 <= bit < 64:
                 ul2 |= 1 << (bit - 32)
             else:
-                raise ValueError(f"expected 0 <= int <= 63, found: {bit:r}")
+                raise ValueError(f"expected 0 <= int <= 63, found: {bit!r}")
         if self.version < 1:
             self.version = 1
         self.ulCodePageRange1, self.ulCodePageRange2 = ul1, ul2
