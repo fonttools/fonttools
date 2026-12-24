@@ -9,6 +9,7 @@ __author__ = "Rod Sheeter"
 from fontTools import ttLib
 from fontTools.ttLib.tables import otBase
 from fontTools.ttLib.tables import otTables as ot
+from fontTools.varLib import builder
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from collections import deque
@@ -319,6 +320,16 @@ def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
                 reorder_key = (type(value), getattr(value, "Format", None))
                 for reorder in _REORDER_RULES.get(reorder_key, []):
                     reorder.apply(font, value)
+
+    # Without an advance mapping, HVAR and VVAR use the glyph ID as the delta-set
+    # index, so write a mapping that keeps each glyph on its old entry.
+    if new_glyph_order != old_glyph_order:
+        old_gids = {g: i for i, g in enumerate(old_glyph_order)}
+        for tag, attr in (("HVAR", "AdvWidthMap"), ("VVAR", "AdvHeightMap")):
+            if tag in font and getattr(font[tag].table, attr) is None:
+                var_idxes = [old_gids[g] for g in new_glyph_order]
+                mapping = builder.buildVarIdxMap(var_idxes, new_glyph_order)
+                setattr(font[tag].table, attr, mapping)
 
     for tag, charstrings in cff_charstrings.items():
         top_dict = font[tag].cff.topDictIndex[0]
