@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Container
 
 """
 Convert user-provided internal UFO names to spec-compliant filenames.
@@ -113,7 +113,7 @@ class NameTranslationError(Exception):
 
 
 def userNameToFileName(
-    userName: str, existing: Iterable[str] = (), prefix: str = "", suffix: str = ""
+    userName: str, existing: Container[str] = (), prefix: str = "", suffix: str = ""
 ) -> str:
     """Converts from a user name to a file name.
 
@@ -122,7 +122,7 @@ def userNameToFileName(
 
     Args:
             userName (str): The input file name.
-            existing: A case-insensitive list of all existing file names.
+            existing: A container of lowercase file names.
             prefix: Prefix to be prepended to the file name.
             suffix: Suffix to be appended to the file name.
 
@@ -219,7 +219,7 @@ def userNameToFileName(
 
 
 def handleClash1(
-    userName: str, existing: Iterable[str] = [], prefix: str = "", suffix: str = ""
+    userName: str, existing: Container[str] = [], prefix: str = "", suffix: str = ""
 ) -> str:
     """A helper function that resolves collisions with existing names when choosing a filename.
 
@@ -227,7 +227,7 @@ def handleClash1(
 
         Args:
                 userName (str): The input file name.
-                existing: A case-insensitive list of all existing file names.
+                existing: A container of lowercase file names.
                 prefix: Prefix to be prepended to the file name.
                 suffix: Suffix to be appended to the file name.
 
@@ -287,7 +287,7 @@ def handleClash1(
 
 
 def handleClash2(
-    existing: Iterable[str] = [], prefix: str = "", suffix: str = ""
+    existing: Container[str] = [], prefix: str = "", suffix: str = ""
 ) -> str:
     """A helper function that resolves collisions with existing names when choosing a filename.
 
@@ -295,7 +295,7 @@ def handleClash2(
 
         Args:
                 userName (str): The input file name.
-                existing: A case-insensitive list of all existing file names.
+                existing: A container of lowercase file names.
                 prefix: Prefix to be prepended to the file name.
                 suffix: Suffix to be appended to the file name.
 

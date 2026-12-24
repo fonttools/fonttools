@@ -143,6 +143,14 @@ class KernTable_format_0(object):
         )
         data = data[8:]
 
+        if nPairs > len(data) // 6:
+            log.warning(
+                "truncated 'kern' subtable: %d pairs declared, %d present",
+                nPairs,
+                len(data) // 6,
+            )
+            nPairs = len(data) // 6
+
         datas = array.array("H", data[: 6 * nPairs])
         if sys.byteorder != "big":
             datas.byteswap()

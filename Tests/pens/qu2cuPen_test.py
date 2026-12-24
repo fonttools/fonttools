@@ -175,6 +175,24 @@ class TestQu2CuPen(unittest.TestCase, _TestPenMixin):
             ["pen.qCurveTo((0, 0), (1, 0), (1, 1), (0, 1), None)", "pen.closePath()"],
         )
 
+    def test_all_cubic_no_oncurve_points(self):
+        controls = ((2, 1), (56, 1), (58, 60), (-1, 60))
+        start = (0.5, 30.5)
+
+        actual = RecordingPen()
+        pen = Qu2CuPen(actual, MAX_ERR, all_cubic=True)
+        pen.qCurveTo(*controls, None)
+        pen.closePath()
+
+        expected = RecordingPen()
+        pen = Qu2CuPen(expected, MAX_ERR, all_cubic=True)
+        pen.moveTo(start)
+        pen.qCurveTo(*controls, start)
+        pen.closePath()
+
+        self.assertEqual(actual.value, expected.value)
+        self.assertNotIn("qCurveTo", [op for op, _ in actual.value])
+
     def test_curveTo_1_point(self):
         pen = DummyPen()
         cubicpen = Qu2CuPen(pen, MAX_ERR)

@@ -63,7 +63,7 @@ def _convertCFF2ToCFF(cff, otFont):
 
     opOrder = buildOrder(topDictOperators)
     topDict.order = opOrder
-    for key in topDict.rawDict.keys():
+    for key in list(topDict.rawDict.keys()):
         if key not in opOrder:
             del topDict.rawDict[key]
             if hasattr(topDict, key):
@@ -91,7 +91,7 @@ def _convertCFF2ToCFF(cff, otFont):
         for key in order:
             if key not in privateDict.rawDict and key in defaults:
                 privateDict.rawDict[key] = defaults[key]
-        for key in privateDict.rawDict.keys():
+        for key in list(privateDict.rawDict.keys()):
             if key not in order:
                 del privateDict.rawDict[key]
                 if hasattr(privateDict, key):

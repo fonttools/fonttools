@@ -37,6 +37,16 @@ class TestFilenames(unittest.TestCase):
             "___^_`abcdefghijklmnopqrstuvwxyz{_}~_",
         )
 
+    def test_existing_container(self) -> None:
+        class ExistingNames:
+            def __contains__(self, name: object) -> bool:
+                return name in ("a", "a000000000000001", "1")
+
+        existing = ExistingNames()
+        self.assertEqual(userNameToFileName("a", existing), "a000000000000002")
+        self.assertEqual(handleClash1("a", existing), "a000000000000002")
+        self.assertEqual(handleClash2(existing), "2")
+
     def test_userNameToFileName_ValueError(self):
         with self.assertRaises(ValueError):
             userNameToFileName(b"a")
