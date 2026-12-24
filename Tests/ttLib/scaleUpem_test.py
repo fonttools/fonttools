@@ -511,3 +511,77 @@ def test_scale_upem_colrv1_effective_transforms(factor):
             (ot.PaintFormat.PaintGlyph, 1),
             (ot.PaintFormat.PaintLinearGradient, factor),
         ]
+
+
+@pytest.mark.parametrize("useMap", [False, True])
+def test_scale_upem_colrv1_variation_deltas(useMap):
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.varLib import builder
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "A", "layer"])
+    fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0)]])
+    # Six rows for the gradient coordinates, then four for the clip box.
+    deltas = [100, 10, 200, 20, 30, 40, 50, 60, 70, 80]
+    store = builder.buildVarStore(
+        builder.buildVarRegionList([{"wght": (0, 1, 1)}], ["wght"]),
+        [builder.buildVarData([0], [[d] for d in deltas], optimize=False)],
+    )
+    # With a map, the solid paint's index is past its end, so uses the last entry.
+    solidBase = 12 if useMap else 9
+    varIndexMap = builder.buildDeltaSetIndexMap([1, 0]) if useMap else None
+    if useMap:
+        varIndexMap.mapping = list(range(10))
+    gradient = {
+        "Format": ot.PaintFormat.PaintVarLinearGradient,
+        "ColorLine": {"ColorStop": [(0, 0), (1, 0)]},
+        "x0": 100,
+        "y0": 200,
+        "x1": 900,
+        "y1": 200,
+        "x2": 100,
+        "y2": 900,
+        "VarIndexBase": 0,
+    }
+    solid = {
+        "Format": ot.PaintFormat.PaintVarSolid,
+        "PaletteIndex": 0,
+        "Alpha": 1.0,
+        "VarIndexBase": solidBase,
+    }
+    fb.setupCOLR(
+        {
+            "A": (
+                ot.PaintFormat.PaintColrLayers,
+                [
+                    (ot.PaintFormat.PaintGlyph, gradient, "layer"),
+                    (ot.PaintFormat.PaintGlyph, solid, "layer"),
+                ],
+            )
+        },
+        varStore=store,
+        varIndexMap=varIndexMap,
+        clipBoxes={"A": (0, 0, 1000, 1000, 6)},
+    )
+    font = fb.font
+    font["head"].unitsPerEm = 1000
+
+    scale_upem(font, 2000)
+
+    colr = font["COLR"].table
+
+    def delta(index):
+        if colr.VarIndexMap:
+            mapping = colr.VarIndexMap.mapping
+            index = mapping[min(index, len(mapping) - 1)]
+        return colr.VarStore.VarData[index >> 16].Item[index & 0xFFFF][0]
+
+    # Paint values are in the old units, under a scale: deltas are unchanged.
+    assert [delta(i) for i in range(6)] == deltas[:6]
+    assert delta(solidBase) == deltas[9]
+    # The clip box itself was scaled, and so were its deltas.
+    clip = colr.ClipList.clips["A"]
+    assert clip.xMax == 2000
+    assert [delta(clip.VarIndexBase + i) for i in range(4)] == [
+        2 * d for d in deltas[6:]
+    ]

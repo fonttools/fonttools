@@ -450,6 +450,67 @@ def visit(visitor, paint):
     return False
 
 
+def _lastVarIdxBase(table):
+    base = getattr(table, "VarIndexBase", otTables.NO_VARIATION_INDEX)
+    return max(
+        [-1 if base == otTables.NO_VARIATION_INDEX else base]
+        + [_lastVarIdxBase(entry.value) for entry in table.iterSubTables()]
+    )
+
+
+@ScalerVisitor.register_attr(otTables.COLR, "VarStore")
+def visit(visitor, colr, attr, varStore):
+    # Paint graphs are wrapped in a scale, so their deltas stay in the old units.
+    # ClipBoxes are scaled in place, so they get scaled copies of their deltas:
+    # the original rows may be shared with paints.
+    if varStore is None or colr.ClipList is None:
+        return False
+
+    indexMap = colr.VarIndexMap.mapping if colr.VarIndexMap else None
+    if indexMap:
+        # Indices past the end repeat the last entry: keep it so after appending.
+        indexMap += indexMap[-1:] * (_lastVarIdxBase(colr) + 6 - len(indexMap))
+
+    newBases = {otTables.NO_VARIATION_INDEX: otTables.NO_VARIATION_INDEX}
+    for clip in colr.ClipList.clips.values():
+        base = getattr(clip, "VarIndexBase", otTables.NO_VARIATION_INDEX)
+        if base not in newBases:
+            varIdxes = [base + i for i in range(4)]
+            if indexMap:
+                varIdxes = [indexMap[min(i, len(indexMap) - 1)] for i in varIdxes]
+            rows = []
+            for varIdx in varIdxes:
+                if varIdx != otTables.NO_VARIATION_INDEX:
+                    varData = varStore.VarData[varIdx >> 16]
+                    minor = varIdx & 0xFFFF
+                    if minor < len(varData.Item):
+                        row = varData.Item[minor]
+                    else:
+                        row = [0] * varData.VarRegionCount
+                    rows.append((varIdx >> 16, [visitor.scale(d) for d in row]))
+                else:
+                    rows.append(None)
+            newIdxes = []
+            for entry in rows:
+                if entry is None:
+                    newIdxes.append(otTables.NO_VARIATION_INDEX)
+                    continue
+                major, row = entry
+                varData = varStore.VarData[major]
+                newIdxes.append((major << 16) + len(varData.Item))
+                varData.Item.append(row)
+                varData.calculateNumShorts()
+            if indexMap:
+                newBases[base] = len(indexMap)
+                indexMap += newIdxes
+            else:
+                newBases[base] = newIdxes[0]
+        if base != otTables.NO_VARIATION_INDEX:
+            clip.VarIndexBase = newBases[base]
+
+    return False
+
+
 _HINT_TABLES = ("cvar", "cvt ", "fpgm", "prep")
 
 
