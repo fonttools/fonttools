@@ -6,6 +6,8 @@ from fontTools.svgLib import SVGPath
 import os
 from tempfile import NamedTemporaryFile
 
+import pytest
+
 SVG_DATA = """\
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN"
@@ -62,6 +64,20 @@ class SVGPathTest(object):
 
         assert pen.value == [
             ("moveTo", ((100.0, 100.0),)),
+            ("endPath", ()),
+        ]
+
+    @pytest.mark.parametrize("tag", ["path", "polygon", "polyline"])
+    @pytest.mark.parametrize("empty_first", [True, False])
+    def test_empty_shape_transform(self, tag, empty_first):
+        empty = f'<{tag} transform="matrix(1 0 0 1 50 60)"/>'
+        line = '<path d="M1 2 L3 4" transform="matrix(1 0 0 1 10 20)"/>'
+        elements = empty + line if empty_first else line + empty
+        pen = RecordingPen()
+        SVGPath.fromstring(f"<svg>{elements}</svg>").draw(pen)
+        assert pen.value == [
+            ("moveTo", ((11, 22),)),
+            ("lineTo", ((13, 24),)),
             ("endPath", ()),
         ]
 
