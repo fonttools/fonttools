@@ -192,6 +192,40 @@ def test_scale_upem_cff_default_font_matrix():
     assert topDict.FontMatrix == [0.0005, 0, 0, 0.0005, 0, 0]
 
 
+def test_scale_upem_cff2_blended_private_values():
+    font = TTFont()
+    font.importXML(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "varLib",
+            "data",
+            "master_ttx_varfont_otf",
+            "TestCFF2VF.ttx",
+        )
+    )
+    buf = BytesIO()
+    font.save(buf)
+
+    def private(font):
+        return font["CFF2"].cff.topDictIndex[0].FDArray[0].Private
+
+    original = private(TTFont(buf))
+    font = TTFont(buf)
+    scale_upem(font, font["head"].unitsPerEm * 2)
+    buf = BytesIO()
+    font.save(buf)
+    scaled = private(TTFont(buf))
+
+    # Every default value and every delta is a length in font units.
+    for name in ("BlueValues", "OtherBlues"):
+        assert getattr(scaled, name) == [
+            [2 * x for x in v] for v in getattr(original, name)
+        ]
+    for name in ("StdHW", "StdVW"):
+        assert getattr(scaled, name) == [2 * x for x in getattr(original, name)]
+
+
 def test_scale_upem_math():
     font = TTFont(ScaleUpemTest.get_path("I.ttf"))
     notdef, glyph = font.getGlyphOrder()
