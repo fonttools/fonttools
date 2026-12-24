@@ -458,3 +458,56 @@ def test_scale_upem_colrv1_saves(factor):
             assert paint.Transform.xx == paint.Transform.yy == scale
         paint = paint.Paint
     assert paint.Format == ot.PaintFormat.PaintGlyph
+
+
+@pytest.mark.parametrize("factor", [0.5, 2, 3])
+def test_scale_upem_colrv1_effective_transforms(factor):
+    from fontTools.fontBuilder import FontBuilder
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "A", "B", "layer"])
+    fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0)]])
+    gradient = {
+        "Format": ot.PaintFormat.PaintLinearGradient,
+        "ColorLine": {"ColorStop": [(0, 0), (1, 0)]},
+        "x0": 100,
+        "y0": 200,
+        "x1": 900,
+        "y1": 200,
+        "x2": 100,
+        "y2": 900,
+    }
+    fb.setupCOLR(
+        {
+            "A": (ot.PaintFormat.PaintGlyph, gradient, "layer"),
+            "B": (ot.PaintFormat.PaintColrGlyph, "A"),
+        }
+    )
+    font = fb.font
+    font["head"].unitsPerEm = 1000
+
+    scale_upem(font, int(1000 * factor))
+
+    records = font["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord
+    paints = {r.BaseGlyph: r.Paint for r in records}
+
+    def leaves(paint, scale=1):
+        if paint.Format == ot.PaintFormat.PaintScaleUniform:
+            yield from leaves(paint.Paint, scale * paint.scale)
+        elif paint.Format == ot.PaintFormat.PaintTransform:
+            yield from leaves(paint.Paint, scale * paint.Transform.xx)
+        elif paint.Format == ot.PaintFormat.PaintColrGlyph:
+            yield from leaves(paints[paint.Glyph], scale)
+        elif paint.Format == ot.PaintFormat.PaintGlyph:
+            yield paint.Format, scale
+            yield from leaves(paint.Paint, scale)
+        else:
+            yield paint.Format, scale
+
+    # The outlines are already in the new units, so must not be scaled again;
+    # the gradient coordinates are still in the old units, so must be.
+    for name in ("A", "B"):
+        assert list(leaves(paints[name])) == [
+            (ot.PaintFormat.PaintGlyph, 1),
+            (ot.PaintFormat.PaintLinearGradient, factor),
+        ]

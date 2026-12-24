@@ -405,6 +405,19 @@ def visit(visitor, record):
 
 @ScalerVisitor.register(otTables.Paint)
 def visit(visitor, paint):
+    if paint.Format == otTables.PaintFormat.PaintColrGlyph:
+        # The referenced color glyph is scaled by its own BaseGlyphPaintRecord,
+        # so undo the outer scale here.
+        newPaint = otTables.Paint()
+        newPaint.Format = paint.Format
+        newPaint.Glyph = paint.Glyph
+        del paint.Glyph
+
+        _setup_scale_paint(paint, 1 / visitor.scaleFactor)
+        paint.Paint = newPaint
+
+        return False
+
     if paint.Format not in {
         otTables.PaintFormat.PaintGlyph,
         otTables.PaintFormat.PaintGlyph2,
@@ -422,6 +435,17 @@ def visit(visitor, paint):
     paint.Paint = newPaint
 
     visitor.visit(newPaint.Paint)
+
+    # The fill is still in the old units, so it needs the scale that was just
+    # undone for the glyph outline. Solid fills have no coordinates.
+    if newPaint.Paint.Format not in {
+        otTables.PaintFormat.PaintSolid,
+        otTables.PaintFormat.PaintVarSolid,
+    }:
+        fill = otTables.Paint()
+        _setup_scale_paint(fill, visitor.scaleFactor)
+        fill.Paint = newPaint.Paint
+        newPaint.Paint = fill
 
     return False
 
