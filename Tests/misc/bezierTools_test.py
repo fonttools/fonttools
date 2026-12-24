@@ -6,6 +6,7 @@ from fontTools.misc.bezierTools import (
     calcQuadraticArcLength,
     calcCubicBounds,
     calcCubicArcLength,
+    closestPointsOnCubic,
     curveLineIntersections,
     curveCurveIntersections,
     lineLineIntersections,
@@ -215,6 +216,64 @@ _segmentPointAtT_testData = [
 def test_segmentPointAtT(segment, t, expectedPoint):
     point = segmentPointAtT(segment, t)
     assert expectedPoint == point
+
+
+def test_closestPointsOnCubic_loop():
+    # https://github.com/fonttools/fonttools/issues/3662
+    # The other local minimum at t = 0.93492... is only 0.32 units farther.
+    curve = ((40, 360), (380, 470), (30, -110), (218, 380))
+    (hit,) = closestPointsOnCubic(*curve, (192, 296))
+    assert hit.t == pytest.approx(0.352592586580872, abs=1e-14)
+    assert hit.pt == pytest.approx((196.128063347176, 296.159319112271), abs=1e-12)
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1, 1e200])
+def test_closestPointsOnCubic_three_minima(scale):
+    # With u = 2t - 1, the unscaled squared distance is
+    # 36 + 36*u**2 * (4*u**2 - 1)**2.
+    curve = ((-6, 18), (30, -14), (-30, -14), (6, 18))
+    scaled = [(x * scale, y * scale) for x, y in curve]
+    hits = closestPointsOnCubic(*scaled, (0, 0))
+    assert [p.t for p in hits] == pytest.approx([0.25, 0.5, 0.75], abs=1e-14)
+    for hit, expected in zip(hits, [(6, 0), (0, -6), (-6, 0)]):
+        assert tuple(v / scale for v in hit.pt) == pytest.approx(expected, abs=1e-12)
+
+
+def test_closestPointsOnCubic_near_tie():
+    # A degree-elevated parabola with two symmetric minima.
+    curve = ((-6, 12), (-2, -4), (2, -4), (6, 12))
+    hits = closestPointsOnCubic(*curve, (0, 6))
+    dt = math.sqrt(3 / 8) / 2
+    assert [p.t for p in hits] == pytest.approx([0.5 - dt, 0.5 + dt], abs=1e-14)
+
+    (hit,) = closestPointsOnCubic(*curve, (1e-10, 6))
+    assert hit.t == pytest.approx(0.806186217849286, abs=1e-14)
+
+
+@pytest.mark.parametrize(
+    "curve, target, times",
+    [
+        # Minimum on an S curve, close to the inflection point.
+        (((0, 0), (0, 100), (100, -100), (100, 0)), (50, -10), [0.533282410661722]),
+        # Both branches pass through the target at the crossing.
+        (((36, -9), (-12, 13), (-12, -13), (36, 9)), (9, 0), [0.25, 0.75]),
+        # The same point is reached at an endpoint and an interior cusp.
+        (((0, 0), (1, 0), (-2, 0), (3, 0)), (0, 1), [0, 0.5]),
+        # The large perpendicular distance must not turn local minima into ties.
+        (((0, 0), (1, 0), (-2, 0), (3, 0)), (1, 1e30), [0.818985702054164]),
+        # Both endpoints are closest.
+        (((-1, 0), (-1, 4), (1, 4), (1, 0)), (0, -1), [0, 1]),
+        # Stationary endpoints.
+        (((0, 0), (0, 0), (0, 4), (0, 4)), (1, -2), [0]),
+        (((0, 0), (0, 0), (0, 4), (0, 4)), (1, 6), [1]),
+        # x(t) = (3t - 1)**3 gives a quintuple root of the derivative.
+        (((-1, 0), (2, 0), (-4, 0), (8, 0)), (0, 1), [1 / 3]),
+        (((2, 3),) * 4, (1, -5), [0]),
+    ],
+)
+def test_closestPointsOnCubic(curve, target, times):
+    hits = closestPointsOnCubic(*curve, target)
+    assert [p.t for p in hits] == pytest.approx(times, abs=1e-14)
 
 
 def test_intersections_straight_line():
