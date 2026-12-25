@@ -350,7 +350,8 @@ class AFM(object):
         self._composites[glyphName] = components
 
     def __getattr__(self, attr):
-        if attr in self._attrs:
+        # _attrs is None while copy or pickle is recreating the object
+        if self._attrs is not None and attr in self._attrs:
             return self._attrs[attr]
         else:
             raise AttributeError(attr)
