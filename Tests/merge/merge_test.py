@@ -432,6 +432,32 @@ def test_merge_sorts_feature_records(table, shared, unique, rule):
     assert features_by_script == {"grek": (unique, 1), "latn": (shared, 2)}
 
 
+@pytest.mark.parametrize("extended", [False, True])
+def test_merge_synthetic_locl_precedes_source_locl(extended):
+    first = _make_fontfile_with_glyphs(0x5B57, 2)
+    second = ttLib.TTFont(_make_fontfile_with_glyphs(0x5B57, 3))
+    base, localized = second.getGlyphOrder()[1:]
+    addOpenTypeFeaturesFromString(
+        second,
+        f"feature locl {{ script hani; language ZHS; sub {base} by {localized}; }} locl;",
+    )
+    if extended:
+        upper_tables(second)
+
+    merged = _merge_and_recompile([first, second])
+    gsub = merged["GSUB"].table
+    features = gsub.FeatureList2 if extended else gsub.FeatureList
+    lookups = gsub.LookupList2 if extended else gsub.LookupList
+    (record,) = features.FeatureRecord
+    assert record.FeatureTag == "locl"
+    # Shapers apply lookups in LookupList order, regardless of feature order.
+    assert record.Feature.LookupListIndex == [0, 1]
+    default = merged.getBestCmap()[0x5B57]
+    base, localized = merged.getGlyphOrder()[-2:]
+    assert lookups.Lookup[0].SubTable[0].mapping == {default: base}
+    assert lookups.Lookup[1].SubTable[0].mapping == {base: localized}
+
+
 @pytest.mark.parametrize("first_in_memory", [False, True])
 def test_merge_ttfont_inputs(first_in_memory, tmp_path):
     first = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 2))
