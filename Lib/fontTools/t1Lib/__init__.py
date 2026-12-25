@@ -101,7 +101,8 @@ class T1Font(object):
         charStrings = self.font["CharStrings"]
         lenIV = self.font["Private"].get("lenIV", 4)
         assert lenIV >= 0
-        subrs = self.font["Private"]["Subrs"]
+        # Subrs is optional
+        subrs = self.font["Private"].get("Subrs", [])
         for glyphName, charString in charStrings.items():
             charString, R = eexec.decrypt(charString, 4330)
             charStrings[glyphName] = psCharStrings.T1CharString(
@@ -220,10 +221,9 @@ class T1Font(object):
                                 )
                             )
                         lines.append(b"def")
-
-                        lines.append(b"put")
                     else:
                         lines.extend(self._make_lines(subkey, subvalue))
+                lines.append(b"put")
             elif key == "CharStrings":
                 lines.append(b"dup /CharStrings")
                 lines.append(

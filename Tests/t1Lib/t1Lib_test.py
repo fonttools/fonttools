@@ -70,6 +70,14 @@ class ReadWriteTest(unittest.TestCase):
         saved_font = self.write(font, "OTHER", dohex=True, doparse=True)
         self.assertTrue(same_dicts(font.font, saved_font))
 
+    def test_parse_and_write_without_subrs(self):
+        font = t1Lib.T1Font(PFB)
+        font.parse()
+        del font["Private"]["Subrs"]
+        saved_font = self.write(font, "PFB", doparse=True)
+        self.assertNotIn("Subrs", saved_font["Private"])
+        self.assertTrue(same_dicts(font.font, saved_font))
+
     def test_read_with_path(self):
         import pathlib
 
