@@ -400,6 +400,29 @@ def _merge_and_recompile(fontfiles, options=None):
     return ttLib.TTFont(buf)
 
 
+@pytest.mark.parametrize("extended", [False, True])
+def test_merge_preserves_first_font_line_metrics(extended):
+    fonts = []
+    for cp, line, typo, win in [
+        (0xE100, (800, -200, 10), (750, -250, 20), (900, 500)),
+        (0xE101, (1200, -400, 50), (1100, -450, 60), (1250, 450)),
+    ]:
+        font = ttLib.TTFont(_make_fontfile_with_glyphs(cp, 2))
+        hhea, os2 = font["hhea"], font["OS/2"]
+        hhea.ascent, hhea.descent, hhea.lineGap = line
+        os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = typo
+        os2.usWinAscent, os2.usWinDescent = win
+        if extended:
+            upper_tables(font)
+        fonts.append(_compile(font))
+
+    merged = _merge_and_recompile(fonts)
+    hhea, os2 = merged["HHEA" if extended else "hhea"], merged["OS/2"]
+    assert (hhea.ascent, hhea.descent, hhea.lineGap) == (800, -200, 10)
+    assert (os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap) == (750, -250, 20)
+    assert (os2.usWinAscent, os2.usWinDescent) == (1250, 500)
+
+
 @pytest.mark.parametrize(
     "table, shared, unique, rule",
     [
