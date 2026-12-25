@@ -450,63 +450,81 @@ def visit(visitor, paint):
     return False
 
 
-def _lastVarIdxBase(table):
-    base = getattr(table, "VarIndexBase", otTables.NO_VARIATION_INDEX)
-    return max(
-        [-1 if base == otTables.NO_VARIATION_INDEX else base]
-        + [_lastVarIdxBase(entry.value) for entry in table.iterSubTables()]
-    )
-
-
 @ScalerVisitor.register_attr(otTables.COLR, "VarStore")
 def visit(visitor, colr, attr, varStore):
-    # Paint graphs are wrapped in a scale, so their deltas stay in the old units.
-    # ClipBoxes are scaled in place, so they get scaled copies of their deltas:
-    # the original rows may be shared with paints.
+    from fontTools.varLib.varStore import OnlineVarStoreBuilder
+
+    # Paint deltas stay in the original units under the scale transform.
+    # Only ClipBoxes need scaled deltas, and they can share rows with paints.
     if varStore is None or colr.ClipList is None:
         return False
+    noVar = otTables.NO_VARIATION_INDEX
+    clips = colr.ClipList.clips.values()
+    if not any(getattr(clip, "VarIndexBase", noVar) != noVar for clip in clips):
+        return False
 
-    indexMap = colr.VarIndexMap.mapping if colr.VarIndexMap else None
-    if indexMap:
-        # Indices past the end repeat the last entry: keep it so after appending.
-        indexMap += indexMap[-1:] * (_lastVarIdxBase(colr) + 6 - len(indexMap))
+    # Axis order is unchanged, so we can use axis indices as keys.
+    regions = varStore.VarRegionList.Region
+    axisCount = len(regions[0].VarRegionAxis) if regions else 0
+    storeBuilder = OnlineVarStoreBuilder(range(axisCount))
+    supports = [
+        {
+            i: (axis.StartCoord, axis.PeakCoord, axis.EndCoord)
+            for i, axis in enumerate(region.VarRegionAxis)
+        }
+        for region in regions
+    ]
+    oldMap = colr.VarIndexMap.mapping if colr.VarIndexMap else None
+    newMap = []
+    bases = {}
+    seen = set()
+    lastMajor = None
 
-    newBases = {otTables.NO_VARIATION_INDEX: otTables.NO_VARIATION_INDEX}
-    for clip in colr.ClipList.clips.values():
-        base = getattr(clip, "VarIndexBase", otTables.NO_VARIATION_INDEX)
-        if base not in newBases:
-            varIdxes = [base + i for i in range(4)]
-            if indexMap:
-                varIdxes = [indexMap[min(i, len(indexMap) - 1)] for i in varIdxes]
-            rows = []
-            for varIdx in varIdxes:
-                if varIdx != otTables.NO_VARIATION_INDEX:
-                    varData = varStore.VarData[varIdx >> 16]
-                    minor = varIdx & 0xFFFF
-                    if minor < len(varData.Item):
-                        row = varData.Item[minor]
-                    else:
-                        row = [0] * varData.VarRegionCount
-                    rows.append((varIdx >> 16, [visitor.scale(d) for d in row]))
-                else:
-                    rows.append(None)
-            newIdxes = []
-            for entry in rows:
-                if entry is None:
-                    newIdxes.append(otTables.NO_VARIATION_INDEX)
-                    continue
-                major, row = entry
-                varData = varStore.VarData[major]
-                newIdxes.append((major << 16) + len(varData.Item))
-                varData.Item.append(row)
-                varData.calculateNumShorts()
-            if indexMap:
-                newBases[base] = len(indexMap)
-                indexMap += newIdxes
-            else:
-                newBases[base] = newIdxes[0]
-        if base != otTables.NO_VARIATION_INDEX:
-            clip.VarIndexBase = newBases[base]
+    def storeDelta(index, scale):
+        nonlocal lastMajor
+        if oldMap:
+            index = oldMap[min(index, len(oldMap) - 1)]
+        major, minor = index >> 16, index & 0xFFFF
+        if index == noVar or major >= len(varStore.VarData):
+            return noVar
+        data = varStore.VarData[major]
+        if minor >= len(data.Item):
+            return noVar
+        if major != lastMajor:
+            storeBuilder.setSupports(supports[i] for i in data.VarRegionIndex)
+            lastMajor = major
+        row = data.Item[minor]
+        if scale:
+            row = [visitor.scale(d) for d in row]
+        return storeBuilder.storeDeltas(row)
+
+    def remap(table):
+        if id(table) in seen:
+            return
+        seen.add(id(table))
+        base = getattr(table, "VarIndexBase", noVar)
+        if base != noVar:
+            scale = isinstance(table, otTables.ClipBox)
+            count = len(table.getVariableAttrs())
+            # Only the map entries need to be consecutive. The rows can
+            # have different region supports or be shared with other tables.
+            indices = tuple(storeDelta(base + i, scale) for i in range(count))
+            if indices not in bases:
+                bases[indices] = len(newMap)
+                newMap.extend(indices)
+            table.VarIndexBase = bases[indices]
+        for entry in table.iterSubTables():
+            remap(entry.value)
+
+    for root in (colr.BaseGlyphList, colr.LayerList):
+        if root is not None:
+            root.ensureDecompiled(recurse=True)
+            remap(root)
+    for clip in clips:
+        remap(clip)
+
+    colr.VarStore = storeBuilder.finish()
+    colr.VarIndexMap = builder.buildDeltaSetIndexMap(newMap)
 
     return False
 
