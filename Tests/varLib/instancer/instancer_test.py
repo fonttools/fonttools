@@ -1333,6 +1333,47 @@ class InstantiateOTLTest(object):
         if full and hint_axis == "Y":
             assert getattr(anchor, "XDeviceTable", None) is None
 
+    @pytest.mark.parametrize("full", [False, True])
+    # item past the end of the first VarData, and VarData past the end of the list
+    @pytest.mark.parametrize("varIdx", [0x00001F, 0x22001F])
+    @pytest.mark.parametrize("kind", ["GDEF", "GPOS", "BASE"])
+    def test_device_of_missing_delta_set(self, request, full, varIdx, kind):
+        def getRecords(vf):
+            if kind == "GDEF":
+                caret = vf["GDEF"].table.LigCaretList.LigGlyph[0].CaretValue[0]
+                return [(caret, "Coordinate", "DeviceTable")]
+            if kind == "BASE":
+                return [(getBaseCoord(vf), "Coordinate", "DeviceTable")]
+            lookups = vf["GPOS"].table.LookupList.Lookup
+            anchor = lookups[0].SubTable[0].BaseArray.BaseRecord[0].BaseAnchor[0]
+            value = lookups[1].SubTable[0].PairSet[0].PairValueRecord[0].Value1
+            return [
+                (anchor, "XCoordinate", "XDeviceTable"),
+                (value, "XAdvance", "XAdvDevice"),
+            ]
+
+        vf = request.getfixturevalue(
+            "varfontGPOS2" if kind == "GPOS" else "varfont" + kind
+        )
+        expected = []
+        for record, valueName, deviceName in getRecords(vf):
+            expected.append(getattr(record, valueName))
+            setattr(record, deviceName, builder.buildVarDevTable(varIdx))
+        limits = {"wght": 1.0}
+        if full:
+            limits["wdth"] = 0.0
+
+        instancer.instantiateOTL(vf, instancer.NormalizedAxisLimits(limits))
+
+        for (record, valueName, deviceName), value in zip(getRecords(vf), expected):
+            # a missing delta set contributes zero
+            assert getattr(record, valueName) == value
+            device = getattr(record, deviceName, None)
+            if full:
+                assert device is None
+            else:
+                assert (device.StartSize, device.EndSize) == (0xFFFF, 0xFFFF)
+
     @pytest.mark.parametrize(
         "location, expected",
         [

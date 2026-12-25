@@ -1559,7 +1559,10 @@ def _instantiateBASE(varfont, axisLimits):
     defaultDeltas = instantiateItemVariationStore(varStore, fvarAxes, axisLimits)
 
     merger = MutatorMerger(
-        varfont, defaultDeltas, deleteVariations=(not varStore.VarRegionList.Region)
+        varfont,
+        # a missing delta set contributes zero, see instantiateOTL
+        collections.defaultdict(int, defaultDeltas),
+        deleteVariations=(not varStore.VarRegionList.Region),
     )
     merger.mergeTables(varfont, [varfont], ["BASE"])
 
@@ -1607,8 +1610,12 @@ def instantiateOTL(varfont, axisLimits):
     # Specifically, it adds default deltas to GPOS Anchors/ValueRecords and GDEF
     # LigatureCarets and MATH values, and optionally deletes VariationIndex tables
     # if the VarStore is fully instanced.
+    # A Device table may point to a delta set that the VarStore lacks, as many do
+    # in Segoe UI Variable. It contributes zero, as in VarStoreInstancer.
     merger = MutatorMerger(
-        varfont, defaultDeltas, deleteVariations=(not varStore.VarRegionList.Region)
+        varfont,
+        collections.defaultdict(int, defaultDeltas),
+        deleteVariations=(not varStore.VarRegionList.Region),
     )
     merger.mergeTables(varfont, [varfont], ["GDEF", "GPOS", "MATH", "JSTF"])
 
