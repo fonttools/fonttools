@@ -343,6 +343,13 @@ class WOFF2Writer(SFNTWriter):
             and "glyf" in self.tables
         ):
             self._normaliseGlyfAndLoca(padding=4)
+        if (
+            isTrueType
+            and "hmtx" in self.flavorData.transformedTables
+            and "glyf" in self.tables
+            and "hmtx" in self.tables
+        ):
+            self._normaliseHmtx()
         self._setHeadTransformFlag()
 
         # To pass the legacy OpenType Sanitiser currently included in browsers,
@@ -383,6 +390,13 @@ class WOFF2Writer(SFNTWriter):
                 self._decompileTable(tag)
         self.ttFont["glyf"].padding = padding
         for tag in ("glyf", "loca"):
+            self._compileTable(tag)
+
+    def _normaliseHmtx(self):
+        """Recompile hmtx and update hhea's numberOfHMetrics accordingly."""
+        for tag in ("maxp", "hhea", "hmtx"):
+            self._decompileTable(tag)
+        for tag in ("hmtx", "hhea"):
             self._compileTable(tag)
 
     def _setHeadTransformFlag(self):

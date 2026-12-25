@@ -1287,6 +1287,75 @@ class WOFF2RoundtripTest(object):
         assert tmp.getvalue() == tmp2.getvalue()
         assert ttFont2.reader.flavorData.transformedTables == {"hmtx"}
 
+    def test_hmtx_transform_normalises_number_of_hmetrics(self):
+        fb = fontBuilder.FontBuilder(unitsPerEm=1000, isTTF=True)
+        glyphOrder = [".notdef", "A", "B"]
+        metrics = {".notdef": (500, 0), "A": (600, 0), "B": (600, 0)}
+        fb.setupGlyphOrder(glyphOrder)
+        fb.setupCharacterMap({0x41: "A", 0x42: "B"})
+        fb.setupHorizontalMetrics(metrics)
+        fb.setupHorizontalHeader(ascent=800, descent=-200)
+        fb.setupGlyf({name: TTGlyphPen(None).glyph() for name in glyphOrder})
+        fb.setupNameTable({"familyName": "Test", "styleName": "Regular"})
+        fb.setupOS2()
+        fb.setupPost()
+
+        minimal = BytesIO()
+        fb.save(minimal)
+        minimal.seek(0)
+        font = ttLib.TTFont(minimal, recalcBBoxes=False, recalcTimestamp=False)
+        minimalNumberOfHMetrics = font["hhea"].numberOfHMetrics
+        assert minimalNumberOfHMetrics == 2
+        assert len(glyphOrder) > minimalNumberOfHMetrics
+
+        hheaData = font.reader["hhea"]
+        assert struct.unpack(">H", hheaData[-2:])[0] == minimalNumberOfHMetrics
+        hheaData = hheaData[:-2] + struct.pack(">H", len(glyphOrder))
+        hmtxData = b"".join(struct.pack(">Hh", *metrics[name]) for name in glyphOrder)
+
+        inputFont = BytesIO()
+        writer = ttLib.sfnt.SFNTWriter(
+            inputFont, len(font.reader.tables), font.sfntVersion
+        )
+        for tag in font.reader.keys():
+            if tag == "hhea":
+                writer[tag] = hheaData
+            elif tag == "hmtx":
+                writer[tag] = hmtxData
+            else:
+                writer[tag] = font.reader[tag]
+        writer.close()
+
+        inputFont.seek(0)
+        craftedFont = ttLib.TTFont(inputFont, recalcBBoxes=False, recalcTimestamp=False)
+        assert craftedFont["hhea"].numberOfHMetrics == len(glyphOrder)
+        assert craftedFont["hhea"].numberOfHMetrics > minimalNumberOfHMetrics
+        assert craftedFont["hmtx"].metrics == metrics
+
+        inputFont.seek(0)
+        untransformed = BytesIO()
+        woff2.compress(inputFont, untransformed, transform_tables={"glyf", "loca"})
+        untransformed.seek(0)
+        passThroughFont = ttLib.TTFont(untransformed)
+        assert passThroughFont.getTableData("hhea") == hheaData
+        assert passThroughFont.getTableData("hmtx") == hmtxData
+
+        inputFont.seek(0)
+        compressed = BytesIO()
+        woff2.compress(inputFont, compressed, transform_tables={"glyf", "loca", "hmtx"})
+        compressed.seek(0)
+        decompressed = BytesIO()
+        woff2.decompress(compressed, decompressed)
+        decompressed.seek(0)
+        result = ttLib.TTFont(decompressed, recalcBBoxes=False, recalcTimestamp=False)
+
+        assert result["hmtx"].metrics == metrics
+        assert result["hhea"].numberOfHMetrics == minimalNumberOfHMetrics
+        numberOfHMetrics = result["hhea"].numberOfHMetrics
+        assert len(result.reader["hmtx"]) == (
+            4 * numberOfHMetrics + 2 * (len(glyphOrder) - numberOfHMetrics)
+        )
+
     def test_roundtrip_no_glyf_and_loca_tables(self):
         ttx = os.path.join(
             os.path.dirname(current_dir), "subset", "data", "google_color.ttx"
