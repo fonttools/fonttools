@@ -54,17 +54,17 @@ identifierRE = re.compile(r"^([A-Za-z]+).*")
 charRE = re.compile(
     r"(-?\d+)"  # charnum
     r"\s*;\s*WX\s+"  # ; WX
-    r"(-?\d+)"  # width
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # width
     r"\s*;\s*N\s+"  # ; N
     r"([.A-Za-z0-9_]+)"  # charname
     r"\s*;\s*B\s+"  # ; B
-    r"(-?\d+)"  # left
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # left
     r"\s+"
-    r"(-?\d+)"  # bottom
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # bottom
     r"\s+"
-    r"(-?\d+)"  # right
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # right
     r"\s+"
-    r"(-?\d+)"  # top
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # top
     r"\s*;\s*"  # ;
 )
 
@@ -74,7 +74,7 @@ kernRE = re.compile(
     r"\s+"
     r"([.A-Za-z0-9_]+)"  # rightchar
     r"\s+"
-    r"(-?\d+)"  # value
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # value
     r"\s*"
 )
 
@@ -90,9 +90,9 @@ componentRE = re.compile(
     r"PCC\s+"  # PPC
     r"([.A-Za-z0-9_]+)"  # base char name
     r"\s+"
-    r"(-?\d+)"  # x offset
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # x offset
     r"\s+"
-    r"(-?\d+)"  # y offset
+    r"(-?(?:\d+\.?\d*|\.\d+))"  # y offset
     r"\s*;\s*"
 )
 
@@ -118,6 +118,17 @@ preferredAttributeOrder = [
 
 class error(Exception):
     pass
+
+
+def parseNumber(s):
+    try:
+        return int(s)
+    except ValueError:
+        return float(s)
+
+
+def formatNumber(value):
+    return str(int(value) if value == int(value) else value)
 
 
 class AFM(object):
@@ -184,7 +195,8 @@ class AFM(object):
             things.append(rest[fr:to])
         charname = things[2]
         del things[2]
-        charnum, width, l, b, r, t = (int(thing) for thing in things)
+        charnum = int(things[0])
+        width, l, b, r, t = (parseNumber(thing) for thing in things[1:])
         self._chars[charname] = charnum, width, (l, b, r, t)
 
     def parsekernpair(self, rest):
@@ -195,12 +207,12 @@ class AFM(object):
         for fr, to in m.regs[1:]:
             things.append(rest[fr:to])
         leftchar, rightchar, value = things
-        value = int(value)
+        value = parseNumber(value)
         self._kerning[(leftchar, rightchar)] = value
 
     def parseattr(self, word, rest):
         if word == "FontBBox":
-            l, b, r, t = [int(thing) for thing in rest.split()]
+            l, b, r, t = [parseNumber(thing) for thing in rest.split()]
             self._attrs[word] = l, b, r, t
         elif word == "Comment":
             self._comments.append(rest)
@@ -225,8 +237,8 @@ class AFM(object):
             if m is None:
                 raise error("syntax error in AFM file: " + repr(rest))
             basechar = m.group(1)
-            xoffset = int(m.group(2))
-            yoffset = int(m.group(3))
+            xoffset = parseNumber(m.group(2))
+            yoffset = parseNumber(m.group(3))
             components.append((basechar, xoffset, yoffset))
             rest = rest[m.regs[0][1] :]
             if not rest:
@@ -284,8 +296,13 @@ class AFM(object):
 
         for charnum, (charname, width, (l, b, r, t)) in items:
             lines.append(
-                "C %d ; WX %d ; N %s ; B %d %d %d %d ;"
-                % (charnum, width, charname, l, b, r, t)
+                "C %d ; WX %s ; N %s ; B %s %s %s %s ;"
+                % (
+                    charnum,
+                    formatNumber(width),
+                    charname,
+                    *(formatNumber(v) for v in (l, b, r, t)),
+                )
             )
         lines.append("EndCharMetrics")
 
@@ -294,7 +311,7 @@ class AFM(object):
         lines.append("StartKernPairs " + repr(len(self._kerning)))
         items = sorted(self._kerning.items())
         for (leftchar, rightchar), value in items:
-            lines.append("KPX %s %s %d" % (leftchar, rightchar, value))
+            lines.append("KPX %s %s %s" % (leftchar, rightchar, formatNumber(value)))
         lines.append("EndKernPairs")
         lines.append("EndKernData")
 
