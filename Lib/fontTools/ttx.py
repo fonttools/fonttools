@@ -118,7 +118,6 @@ from fontTools.misc.loggingTools import Timer
 from fontTools.misc.cliTools import makeOutputFileName
 import os
 import sys
-import tempfile
 import getopt
 import re
 import logging
@@ -441,9 +440,67 @@ def parseOptions(args):
     return jobs, options
 
 
+def _make_temp_file(output):
+    # Create a temp file next to output with plain open(), so the file
+    # mode follows the umask instead of mkstemp's 0600.
+    import random
+    import string
+
+    directory = os.path.dirname(os.path.abspath(output))
+    prefix = os.path.basename(output) + "."
+    for _ in range(100):
+        suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
+        path = os.path.join(directory, prefix + suffix)
+        try:
+            open(path, "xb").close()
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError("could not create a temp file next to %r" % output)
+
+
+def _remove_file(path):
+    # Retry briefly: on Windows the file can still be open for a moment
+    # after a failed conversion raised.
+    import time
+
+    for attempt in range(5):
+        try:
+            os.remove(path)
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
+
+
+class _TempNameFilter(logging.Filter):
+    # Log records from the actions name the temp file; show the real
+    # output name instead.
+    def __init__(self, temp_output, output):
+        self.temp_output = temp_output
+        self.output = output
+
+    def filter(self, record):
+        if self.temp_output in record.msg:
+            record.msg = record.msg.replace(self.temp_output, self.output)
+        if record.args:
+            record.args = tuple(
+                self.output if arg == self.temp_output else arg for arg in record.args
+            )
+        return True
+
+
 def process(jobs, options):
     for action, input, output in jobs:
         if output == "-" or action is ttList:
+            action(input, output, options)
+            continue
+        if os.path.islink(output) or (
+            os.path.exists(output) and not os.path.isfile(output)
+        ):
+            # Temp files only work for regular files: a device or a
+            # symlinked output must be written to directly.
             action(input, output, options)
             continue
         if options.splitTables:
@@ -452,11 +509,7 @@ def process(jobs, options):
             # output aside instead and put it back if the dump fails.
             backup = None
             if os.path.isfile(output) and os.path.getsize(output) > 0:
-                fd, backup = tempfile.mkstemp(
-                    dir=os.path.dirname(os.path.abspath(output)),
-                    prefix=os.path.basename(output) + ".",
-                )
-                os.close(fd)
+                backup = _make_temp_file(output)
                 os.replace(output, backup)
             try:
                 action(input, output, options)
@@ -475,16 +528,17 @@ def process(jobs, options):
         # Write to a temp file next to the output and move it into place
         # only on success, so a failed conversion never deletes or
         # truncates an output file from an earlier run.
-        fd, temp_output = tempfile.mkstemp(
-            dir=os.path.dirname(os.path.abspath(output)),
-            prefix=os.path.basename(output) + ".",
-        )
-        os.close(fd)
+        temp_output = _make_temp_file(output)
+        old_mode = None
+        if os.path.isfile(output):
+            old_mode = os.stat(output).st_mode
+        name_filter = _TempNameFilter(temp_output, output)
+        log.addFilter(name_filter)
         try:
             action(input, temp_output, options)
         except Exception:
             try:
-                os.remove(temp_output)
+                _remove_file(temp_output)
             except OSError:
                 pass
             # Remove the empty file parseOptions touched, if it is still
@@ -495,7 +549,14 @@ def process(jobs, options):
                 except OSError:
                     pass
             raise
+        finally:
+            log.removeFilter(name_filter)
         os.replace(temp_output, output)
+        if old_mode is not None:
+            try:
+                os.chmod(output, old_mode)
+            except OSError:
+                pass
 
 
 def main(args=None):

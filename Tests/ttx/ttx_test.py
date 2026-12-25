@@ -263,6 +263,33 @@ class TTXTest(unittest.TestCase):
         with open(out_path) as f:
             self.assertEqual(f.read(), "GOOD")
 
+    def test_process_output_mode_and_symlink(self):
+        # The temp file must not narrow the output mode to 0600, and a
+        # symlinked output must stay a symlink (#4513 review).
+        if sys.platform == "win32":
+            self.skipTest("posix modes and symlinks")
+        self.temp_dir()
+        font_path = self.getpath("TestTTF.ttf")
+        temp_path = self.temp_font(font_path, "TestTTF.ttf")
+        out_path = os.path.join(self.tempdir, "out.ttx")
+        with open(out_path, "w") as f:
+            f.write("old")
+        os.chmod(out_path, 0o644)
+        jobs, options = ttx.parseOptions(["-f", "-o", out_path, temp_path])
+        with self.assertLogs("fontTools.ttx", level="INFO") as logs:
+            ttx.process(jobs, options)
+        self.assertEqual(os.stat(out_path).st_mode & 0o777, 0o644)
+        self.assertTrue(any("out.ttx" in line for line in logs.output))
+        self.assertFalse(any("out.ttx." in line for line in logs.output))
+
+        target = os.path.join(self.tempdir, "target.ttx")
+        link = os.path.join(self.tempdir, "link.ttx")
+        os.symlink(target, link)
+        jobs, options = ttx.parseOptions(["-f", "-o", link, temp_path])
+        ttx.process(jobs, options)
+        self.assertTrue(os.path.islink(link))
+        self.assertTrue(os.path.exists(target))
+
     def test_parseOptions_splitTables(self):
         file_name = "TestTTF.ttf"
         font_path = self.getpath(file_name)
