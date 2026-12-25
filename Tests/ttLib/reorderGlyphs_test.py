@@ -11,8 +11,10 @@ from fontTools.misc.psCharStrings import T2CharString
 from fontTools.otlLib.builder import buildMathTable
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import TTFont
+from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.reorderGlyphs import reorderGlyphs
+from fontTools.ttLib.tables import otTables
+from fontTools.varLib import builder
 
 DATA_DIR = Path(__file__).parent / "data"
 
@@ -336,3 +338,52 @@ def test_reorder_glyphs_cff2():
     font.save(buf)
     buf.seek(0)
     assert outlines(TTFont(buf)) == expected
+
+
+@pytest.mark.parametrize(
+    "tag, mapping", [("HVAR", "AdvWidthMap"), ("VVAR", "AdvHeightMap")]
+)
+def test_reorder_glyphs_implicit_advance_mapping(tag, mapping):
+    # Without a mapping, the glyph ID is the delta-set index of the advance.
+    order = [".notdef", "a", "b", "c"]
+    deltas = [0, 10, 20, 30]
+    fb = FontBuilder(1000)
+    fb.setupGlyphOrder(order)
+    fb.setupGlyf({name: TTGlyphPen(None).glyph() for name in order})
+    fb.setupHorizontalMetrics({name: (500, 0) for name in order})
+    fb.setupHorizontalHeader()
+    fb.setupVerticalMetrics({name: (500, 0) for name in order})
+    fb.setupVerticalHeader()
+    fb.setupNameTable({})
+    fb.setupPost()
+    fb.setupFvar([("wght", 400, 400, 700, "Weight")], [])
+    table = getattr(otTables, tag)()
+    table.Version = 0x00010000
+    regions = builder.buildVarRegionList([{"wght": (0, 1, 1)}], ["wght"])
+    data = builder.buildVarData([0], [[d] for d in deltas], optimize=False)
+    table.VarStore = builder.buildVarStore(regions, [data])
+    setattr(table, mapping, None)
+    if tag == "HVAR":
+        table.LsbMap = table.RsbMap = None
+    else:
+        table.TsbMap = table.BsbMap = table.VOrgMap = None
+    fb.font[tag] = newTable(tag)
+    fb.font[tag].table = table
+    buf = BytesIO()
+    fb.font.save(buf)
+    font = TTFont(buf)
+
+    reorderGlyphs(font, [".notdef", "c", "b", "a"])
+
+    buf = BytesIO()
+    font.save(buf)
+    font = TTFont(buf)
+    table = font[tag].table
+    advance_map = getattr(table, mapping)
+    items = table.VarStore.VarData[0].Item
+
+    def delta(name):
+        index = advance_map.mapping[name] if advance_map else font.getGlyphID(name)
+        return items[index][0]
+
+    assert {name: delta(name) for name in order} == dict(zip(order, deltas))
