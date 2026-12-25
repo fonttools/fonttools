@@ -70,8 +70,12 @@ class Merger(object):
 
     This class merges multiple fonts into a single OpenType font, taking into
     account complexities such as OpenType layout (``GSUB``/``GPOS``) tables and
-    cross-font metrics (for example ``hhea.ascent`` is set to the maximum value
-    across all the fonts).
+    cross-font metrics.
+
+    The first font sets the line spacing. Its ascender, descender and line gap
+    are preserved in ``hhea`` (or ``HHEA``) and the ``OS/2`` typographic metrics.
+    For clipping, ``usWinAscent`` and ``usWinDescent`` each take the maximum
+    across all inputs. Taller scripts may need extra line spacing.
 
     If multiple glyphs map to the same Unicode value, and the glyphs are considered
     sufficiently different (that is, they differ in any of paths, widths, or
