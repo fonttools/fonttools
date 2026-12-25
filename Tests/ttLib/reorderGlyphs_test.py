@@ -14,6 +14,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.reorderGlyphs import reorderGlyphs
 from fontTools.ttLib.tables import otTables
+from fontTools.ttLib.tables.S_V_G_ import SVGDocument
 from fontTools.varLib import builder
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -387,3 +388,41 @@ def test_reorder_glyphs_implicit_advance_mapping(tag, mapping):
         return items[index][0]
 
     assert {name: delta(name) for name in order} == dict(zip(order, deltas))
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_reorder_glyphs_svg(compressed):
+    pytest.importorskip("lxml")
+    fb = FontBuilder(1000)
+    fb.setupGlyphOrder([".notdef", "a", "b", "c", "d"])
+    fb.setupPost()
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink">%s</svg>'
+    )
+    table = newTable("SVG ")
+    table.docList = [
+        SVGDocument(
+            svg % '<path id="glyph1"/><use id="glyph2" xlink:href="#glyph1"/>',
+            1,
+            2,
+            compressed,
+        ),
+        SVGDocument(svg % '<circle id="glyph3"/>', 3, 3, compressed),
+    ]
+    fb.font["SVG "] = table
+
+    # "a" and "b" share a document and are no longer contiguous
+    reorderGlyphs(fb.font, [".notdef", "c", "b", "d", "a"])
+    output = BytesIO()
+    fb.font.save(output)
+
+    shared = svg % '<path id="glyph4"/><use id="glyph2" xlink:href="#glyph4"/>'
+    assert [
+        (doc.data, doc.startGlyphID, doc.endGlyphID, doc.compressed)
+        for doc in TTFont(output)["SVG "].docList
+    ] == [
+        (svg % '<circle id="glyph1"/>', 1, 1, compressed),
+        (shared, 2, 2, compressed),
+        (shared, 4, 4, compressed),
+    ]

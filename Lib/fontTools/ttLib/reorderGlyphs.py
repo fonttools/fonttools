@@ -7,8 +7,10 @@ __author__ = "Rod Sheeter"
 
 
 from fontTools import ttLib
+from fontTools.misc.textTools import tobytes
 from fontTools.ttLib.tables import otBase
 from fontTools.ttLib.tables import otTables as ot
+from fontTools.ttLib.tables.S_V_G_ import SVGDocument
 from fontTools.varLib import builder
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -278,6 +280,45 @@ def _traverse_ot_data(
         add_to_frontier_fn(frontier, new_entries)
 
 
+def _reorder_svg(
+    font: ttLib.TTFont, old_glyph_order: List[str], new_glyph_order: List[str]
+):
+    """Renumber the glyph IDs in the ``SVG `` document records and documents."""
+    # imported here as it needs lxml, which is optional
+    from fontTools.subset.svg import (
+        etree,
+        ranges,
+        remap_glyph_ids,
+        update_glyph_href_links,
+    )
+
+    if etree is None:
+        raise ImportError("No module named 'lxml', required to reorder SVG")
+
+    new_ids = {g: i for i, g in enumerate(new_glyph_order)}
+    glyph_index_map = {i: new_ids[g] for i, g in enumerate(old_glyph_order)}
+    docs = []
+    for doc in font["SVG "].docList:
+        if isinstance(doc, (list, tuple)):
+            doc = SVGDocument(*doc)
+        svg = etree.fromstring(
+            tobytes(doc.data, encoding="utf_8"),
+            parser=etree.XMLParser(huge_tree=True, resolve_entities=False),
+        )
+        data = doc.data
+        id_map = remap_glyph_ids(svg, glyph_index_map)
+        if id_map:
+            update_glyph_href_links(svg, id_map)
+            data = etree.tostring(svg).decode("utf-8")
+        gids = (glyph_index_map[i] for i in range(doc.startGlyphID, doc.endGlyphID + 1))
+        # Records may share one document if its glyphs are no longer contiguous.
+        docs.extend(
+            SVGDocument(data, start, end, doc.compressed) for start, end in ranges(gids)
+        )
+    # The document records must be sorted by glyph ID.
+    font["SVG "].docList = sorted(docs, key=lambda doc: doc.startGlyphID)
+
+
 def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
     old_glyph_order = font.getGlyphOrder()
     if len(new_glyph_order) != len(old_glyph_order):
@@ -309,6 +350,10 @@ def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
         for tag in ["CFF ", "CFF2"]
         if tag in font
     }
+
+    # First, so that a missing lxml does not leave a half reordered font.
+    if "SVG " in font and new_glyph_order != old_glyph_order:
+        _reorder_svg(font, old_glyph_order, new_glyph_order)
 
     font.setGlyphOrder(new_glyph_order)
 
