@@ -126,6 +126,26 @@ class OTTableReaderTest(unittest.TestCase):
         self.assertEqual(reader.readUShort(), 0xCAFE)
 
 
+@pytest.mark.parametrize("tag", ["GDEF", "COLR", "GPOS"])
+@pytest.mark.parametrize("size", [2, 3])
+def test_offset_overflow_outside_lookup(tag, size):
+    from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables.otBase import OTLOffsetOverflowError
+
+    writer = OTTableWriter(tableTag=tag)
+    child = writer.getSubWriter()
+    writer.writeSubTable(child, offsetSize=size)
+    writer.pos = 0
+    child.pos = (1 << (8 * size)) - 1
+    assert writer.getData() == b"\xff" * size
+    child.pos += 1
+    with pytest.raises(OTLOffsetOverflowError) as exc:
+        writer.getData()
+    assert exc.value.value.LookupListIndex is None
+    if tag != "COLR":  # COLR uses the writer directly.
+        assert not newTable(tag).tryResolveOverflow(TTFont(), exc.value, None)
+
+
 class OTTableWriterTest(unittest.TestCase):
     def test_writeShort(self):
         writer = OTTableWriter()
