@@ -1674,26 +1674,32 @@ def test_splitSinglePos():
     assert newSubTable.ValueCount == 2
 
 
-def test_splitSinglePos_format1():
-    # Format 1 has a single shared Value with nothing to split.
+@pytest.mark.parametrize("format", [1, 3])
+def test_splitSinglePos_shared_value(format):
     subTable = otTables.SinglePos()
-    subTable.Format = 1
+    subTable.Format = format
     subTable.Coverage = otTables.Coverage()
     subTable.Coverage.glyphs = ["a", "b"]
     assert not otTables.splitSinglePos(subTable, otTables.SinglePos(), None)
 
 
-def test_splitSinglePos_overflow_end_to_end():
+@pytest.mark.parametrize("extended", [False, True])
+def test_splitSinglePos_overflow_end_to_end(extended):
     # A SinglePos Format 2 whose ValueArray pushes its own Coverage offset past
     # uint16 must be split when packing. With ValueFormat=1 (2 bytes per Value)
     # the Coverage offset is ~8 + 2*N bytes, so it overflows above ~32763 glyphs.
     # https://github.com/fonttools/fonttools/issues/4091
     from fontTools.ttLib import TTFont, getTableClass
 
-    N = 40000
+    # Format 4 widens the Coverage offset, but a device offset in the
+    # first ValueRecord still has to reach past the entire Value array.
+    from fontTools.varLib.builder import buildVarDevTable
+
+    N = 17000 if extended else 40000
     glyphs = [f"g{i}" for i in range(N)]
     font = TTFont()
-    font.setGlyphOrder([".notdef"] + glyphs)
+    padding = [f"pad{i}" for i in range(0xFFFF)] if extended else []
+    font.setGlyphOrder([".notdef"] + padding + glyphs)
     # exercise the pure-fontTools overflow recovery, not the harfbuzz repacker
     font.cfg["fontTools.ttLib.tables.otBase:USE_HARFBUZZ_REPACKER"] = False
 
@@ -1707,6 +1713,10 @@ def test_splitSinglePos_overflow_end_to_end():
         value = otTables.ValueRecord()
         value.XPlacement = -(i % 100 + 1)
         subTable.Value.append(value)
+
+    if extended:
+        subTable.ValueFormat |= 0x0040  # XAdvDevice
+        subTable.Value[0].XAdvDevice = buildVarDevTable(42)
 
     lookup = otTables.Lookup()
     lookup.LookupType = 1
@@ -1743,11 +1753,17 @@ def test_splitSinglePos_overflow_end_to_end():
     table.table = gpos
     font["GPOS"] = table
 
+    if extended:
+        upper_tables(font, tables=["GPOS"])
     data = table.compile(font)
 
     rebuilt = getTableClass("GPOS")()
     rebuilt.decompile(data, font)
-    subTables = rebuilt.table.LookupList.Lookup[0].SubTable
+    lookups = rebuilt.table.LookupList2 if extended else rebuilt.table.LookupList
+    subTables = lookups.Lookup[0].SubTable
+    if extended:
+        assert all(st.Format == 4 for st in subTables)
+        assert subTables[0].Value[0].XAdvDevice.EndSize == 42
     assert len(subTables) > 1  # the oversized subtable was split
     coverage = [g for st in subTables for g in st.Coverage.glyphs]
     values = [v.XPlacement for st in subTables for v in st.Value]

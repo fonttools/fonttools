@@ -2497,10 +2497,9 @@ def splitLigatureSubst(oldSubTable, newSubTable, overflowRecord):
 
 
 def splitSinglePos(oldSubTable, newSubTable, overflowRecord):
-    # Only Format 2 (one Value per covered glyph) is worth splitting; a Format 1
-    # subtable shares a single Value across its whole Coverage, so there is
-    # nothing worth splitting.
-    if oldSubTable.Format != 2 or len(oldSubTable.Coverage.glyphs) <= 1:
+    # Formats 2 and 4 have one ValueRecord per covered glyph. Formats 1
+    # and 3 share a single value across the coverage.
+    if oldSubTable.Format not in (2, 4) or len(oldSubTable.Coverage.glyphs) <= 1:
         return False
 
     newSubTable.Format = oldSubTable.Format
