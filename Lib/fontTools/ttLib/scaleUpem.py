@@ -414,6 +414,19 @@ def visit(visitor, record):
 
 @ScalerVisitor.register(otTables.Paint)
 def visit(visitor, paint):
+    if paint.Format == otTables.PaintFormat.PaintColrGlyph:
+        # The referenced color glyph is scaled by its own BaseGlyphPaintRecord,
+        # so undo the outer scale here.
+        newPaint = otTables.Paint()
+        newPaint.Format = paint.Format
+        newPaint.Glyph = paint.Glyph
+        del paint.Glyph
+
+        _setup_scale_paint(paint, 1 / visitor.scaleFactor)
+        paint.Paint = newPaint
+
+        return False
+
     if paint.Format not in {
         otTables.PaintFormat.PaintGlyph,
         otTables.PaintFormat.PaintGlyph2,
@@ -431,6 +444,96 @@ def visit(visitor, paint):
     paint.Paint = newPaint
 
     visitor.visit(newPaint.Paint)
+
+    # The fill is still in the old units, so it needs the scale that was just
+    # undone for the glyph outline. Solid fills have no coordinates.
+    if newPaint.Paint.Format not in {
+        otTables.PaintFormat.PaintSolid,
+        otTables.PaintFormat.PaintVarSolid,
+    }:
+        fill = otTables.Paint()
+        _setup_scale_paint(fill, visitor.scaleFactor)
+        fill.Paint = newPaint.Paint
+        newPaint.Paint = fill
+
+    return False
+
+
+@ScalerVisitor.register_attr(otTables.COLR, "VarStore")
+def visit(visitor, colr, attr, varStore):
+    from fontTools.varLib.varStore import OnlineVarStoreBuilder
+
+    # Paint deltas stay in the original units under the scale transform.
+    # Only ClipBoxes need scaled deltas, and they can share rows with paints.
+    if varStore is None or colr.ClipList is None:
+        return False
+    noVar = otTables.NO_VARIATION_INDEX
+    clips = colr.ClipList.clips.values()
+    if not any(getattr(clip, "VarIndexBase", noVar) != noVar for clip in clips):
+        return False
+
+    # Axis order is unchanged, so we can use axis indices as keys.
+    regions = varStore.VarRegionList.Region
+    axisCount = len(regions[0].VarRegionAxis) if regions else 0
+    storeBuilder = OnlineVarStoreBuilder(range(axisCount))
+    supports = [
+        {
+            i: (axis.StartCoord, axis.PeakCoord, axis.EndCoord)
+            for i, axis in enumerate(region.VarRegionAxis)
+        }
+        for region in regions
+    ]
+    oldMap = colr.VarIndexMap.mapping if colr.VarIndexMap else None
+    newMap = []
+    bases = {}
+    seen = set()
+    lastMajor = None
+
+    def storeDelta(index, scale):
+        nonlocal lastMajor
+        if oldMap:
+            index = oldMap[min(index, len(oldMap) - 1)]
+        major, minor = index >> 16, index & 0xFFFF
+        if index == noVar or major >= len(varStore.VarData):
+            return noVar
+        data = varStore.VarData[major]
+        if minor >= len(data.Item):
+            return noVar
+        if major != lastMajor:
+            storeBuilder.setSupports(supports[i] for i in data.VarRegionIndex)
+            lastMajor = major
+        row = data.Item[minor]
+        if scale:
+            row = [visitor.scale(d) for d in row]
+        return storeBuilder.storeDeltas(row)
+
+    def remap(table):
+        if id(table) in seen:
+            return
+        seen.add(id(table))
+        base = getattr(table, "VarIndexBase", noVar)
+        if base != noVar:
+            scale = isinstance(table, otTables.ClipBox)
+            count = len(table.getVariableAttrs())
+            # Only the map entries need to be consecutive. The rows can
+            # have different region supports or be shared with other tables.
+            indices = tuple(storeDelta(base + i, scale) for i in range(count))
+            if indices not in bases:
+                bases[indices] = len(newMap)
+                newMap.extend(indices)
+            table.VarIndexBase = bases[indices]
+        for entry in table.iterSubTables():
+            remap(entry.value)
+
+    for root in (colr.BaseGlyphList, colr.LayerList):
+        if root is not None:
+            root.ensureDecompiled(recurse=True)
+            remap(root)
+    for clip in clips:
+        remap(clip)
+
+    colr.VarStore = storeBuilder.finish()
+    colr.VarIndexMap = builder.buildDeltaSetIndexMap(newMap)
 
     return False
 
