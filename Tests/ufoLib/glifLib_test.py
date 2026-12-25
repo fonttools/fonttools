@@ -260,6 +260,21 @@ class ReadWriteFuncTest:
         assert g.width == 1290
         assert g.unicodes == [0x0041]
 
+    def test_read_empty_lib(self):
+        # #2234: an empty <lib/> element should not crash
+        s = b"""<?xml version='1.0' encoding='UTF-8'?>
+		<glyph name="space" format="2">
+			<advance width="1282"/>
+			<unicode hex="0020"/>
+			<lib/>
+		</glyph>
+		"""
+
+        g = _Glyph()
+        readGlyphFromString(s, g)
+
+        assert g.lib == {}
+
     def test_read_invalid_xml(self):
         """Test that calling readGlyphFromString() with invalid XML raises a
         library error, instead of an exception from the XML dependency that is
