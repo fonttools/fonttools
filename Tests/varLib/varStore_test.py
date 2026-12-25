@@ -10,7 +10,13 @@ from fontTools.varLib.builder import (
     buildVarStore,
 )
 from fontTools.varLib.models import VariationModel, supportScalar
-from fontTools.varLib.varStore import OnlineVarStoreBuilder, VarStoreInstancer
+from fontTools.varLib.varStore import (
+    OnlineVarStoreBuilder,
+    VarStoreInstancer,
+    _Encoding,
+    _EncodingDict,
+    _merge_encodings,
+)
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables._f_v_a_r import Axis
 from fontTools.ttLib.tables.otBase import OTTableReader, OTTableWriter
@@ -386,6 +392,50 @@ def test_optimize_overflow():
     # - 32768..32768+65535-1: 4-byte dataset
     # - 32768+65535..65535+65535-1: 4-byte dataset
     assert len(varStore.VarData) == 4
+
+
+def test_gain_from_merging():
+    a, b = _Encoding(0b0001_0011), _Encoding(0b0001_0000_0001)
+    a.extend([(1000, 1, 0), (2000, 1, 0)])
+    b.extend([(1, 0, 1)])
+    # Saves 10 bytes for a VarData and 2 for the shared column. Adds 1 byte to
+    # each of the two rows of a, and 2 bytes to the row of b.
+    assert a.gain_from_merging(b) == b.gain_from_merging(a) == 12 - 2 - 2
+
+
+def _merge_encodings_all_pairs(todo):
+    todo = dict(enumerate(todo))
+    new = len(todo)
+    while True:
+        pairs = itertools.combinations(sorted(todo), 2)
+        gains = [(-todo[i].gain_from_merging(todo[j]), i, j) for i, j in pairs]
+        negGain, i, j = min(gains, default=(0, None, None))
+        if negGain >= 0:
+            return list(todo.values())
+        a, b = todo.pop(i), todo.pop(j)
+        combined = _Encoding(a.chars | b.chars)
+        assert all(e.chars != combined.chars for e in todo.values())
+        combined.extend(a.items | b.items)
+        todo[new] = combined
+        new += 1
+
+
+@pytest.mark.parametrize("numRegions", [2, 4, 8, 30])
+@pytest.mark.parametrize("values", [[0, 1], [0, 0, 1, 1000], [0, 0, 0, 1, 1000, 70000]])
+def test_merge_encodings_matches_all_pairs(numRegions, values):
+    rng = random.Random(numRegions)
+    for numRows in (5, 20, 60, 60):
+        encodings = _EncodingDict()
+        for _ in range(numRows):
+            encodings.add_row(tuple(rng.choices(values, k=numRegions)))
+        todo = sorted(encodings.values(), key=_Encoding.width_sort_key)
+
+        expected = _merge_encodings_all_pairs(todo)
+        merged = _merge_encodings(todo)
+
+        assert [(e.chars, e.items) for e in merged] == [
+            (e.chars, e.items) for e in expected
+        ]
 
 
 class GetExtremesTest:

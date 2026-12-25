@@ -263,21 +263,21 @@ Acknowledgments
 
 In alphabetical order:
 
-1915rising, AryanRG, aschmitz, Atlearia, Olivier Berten, Samyak Bhuta, Erik van Blokland, Petr van Blokland,
+1915rising, AryanRG, aschmitz, Atlearia, Olivier Berten, Arav Bhandari, Samyak Bhuta, Erik van Blokland, Petr van Blokland,
 Jelle Bosma, Boulea7, Sascha Brawer, Tom Byrer, cakirmert, CAOShurong, Antonio Cavedoni,
 ChipLab, Frédéric Coiffier,
 Vincent Connare, David Corbett, Simon Cozens, Dave Crossland,
 Zihan Dai, Simon Daniels,
-Peter Dekkers, echo666939, Behdad Esfahbod, Behnam Esfahbod, Hannes Famira,
+Peter Dekkers, echo666939, Belal Embaby, Behdad Esfahbod, Behnam Esfahbod, Hannes Famira,
 Luis Figueroa, Sam Fishman,
 Matt Fontaine, Takaaki Fuji, Rob Hagemans, Yannis Haralambous, Greg Hitchcock,
 Jeremie Hornus, Khaled Hosny, John Hudson, Denis Moyogo Jacquerye, Jack Jansen,
 Tom Kacvinsky, Jens Kutilek, Antoine Leca, Werner Lemberg, Tal Leming,
-Jushuanghui Li, Liang Hai, Peter Lofting, Cosimo Lupo, lvuping, Olli Meier, Masaya Nakamura,
-Dave Opstad, oxura, Laurence Penney,
+Jushuanghui Li, Liang Hai, lkjsxc, Peter Lofting, Cosimo Lupo, lvuping, Olli Meier, Masaya Nakamura,
+Dave Opstad, oxura, Bennett Payoyo, Laurence Penney, plumspace,
 Roozbeh Pournader, Uday Raj, Garret Rieger, Read Roberts, Colin Rofls, Guido van Rossum,
 Just van Rossum, SAY-5, Frederico Schardong, Andreas Seidel, Georg Seifert, Chris Simpkins, snowyukitty, Ruturaj Sonkamble, Miguel Sousa,
-spicysharkco, sulaimwn, Adam Twardoch, Adrien Tétar, Vitaly Volkov, Paul Wise, Xie Huanyi.
+spicysharkco, sulaimwn, Adam Twardoch, Adrien Tétar, Vitaly Volkov, Paul Wise, Xie Huanyi, xmsnmo444.
 
 Copyrights
 ~~~~~~~~~~

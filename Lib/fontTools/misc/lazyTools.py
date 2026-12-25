@@ -1,6 +1,6 @@
 from collections import UserDict, UserList
 from collections.abc import Sequence
-from operator import index
+import operator
 
 __all__ = ["LazyDict", "LazyList"]
 
@@ -29,7 +29,7 @@ class LazyList(UserList):
         if isinstance(k, slice):
             indices = range(*k.indices(len(self)))
             return [self[i] for i in indices]
-        k = index(k)
+        k = operator.index(k)
         n = len(self)
         if k < 0:
             k += n
@@ -40,6 +40,34 @@ class LazyList(UserList):
             v = v(k)
             self.data[k] = v
         return v
+
+    def _compare(self, other, op):
+        if not isinstance(other, (list, UserList)):
+            return NotImplemented
+        n, m = len(self), len(other)
+        if self is other or (op is operator.eq and n != m):
+            return op(n, m)
+        # Iteration would treat an IndexError from a loader as end of input.
+        for i in range(min(n, m)):
+            a, b = self[i], other[i]
+            if not (a is b or a == b):
+                return False if op is operator.eq else op(a, b)
+        return op(n, m)
+
+    def __eq__(self, other):
+        return self._compare(other, operator.eq)
+
+    def __lt__(self, other):
+        return self._compare(other, operator.lt)
+
+    def __le__(self, other):
+        return self._compare(other, operator.le)
+
+    def __gt__(self, other):
+        return self._compare(other, operator.gt)
+
+    def __ge__(self, other):
+        return self._compare(other, operator.ge)
 
     def __add__(self, other):
         if isinstance(other, LazyList):

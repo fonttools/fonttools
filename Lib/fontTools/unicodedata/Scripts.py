@@ -3667,6 +3667,10 @@ NAMES = {
     "Yiii": "Yi",
     "Zanb": "Zanabazar_Square",
     "Zinh": "Inherited",
+    "Zmth": "Mathematical_notation",
+    "Zsye": "Symbols_(Emoji_variant)",
+    "Zsym": "Symbols",
+    "Zxxx": "Code_for_unwritten_documents",
     "Zyyy": "Common",
     "Zzzz": "Unknown",
 }

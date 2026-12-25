@@ -843,6 +843,8 @@ class ChainContextPosBuilder(ChainContextualBuilder):
     def find_chainable_single_pos(self, lookups, glyphs, value):
         """Helper for add_single_pos_chained_()"""
         res = None
+        if value is None:
+            value = ValueRecord()
         for lookup in lookups[::-1]:
             if lookup == self.SUBTABLE_BREAK_:
                 return res

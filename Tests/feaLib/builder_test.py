@@ -585,6 +585,18 @@ class BuilderTest(unittest.TestCase):
             "feature test { pos A 123; pos A 456; } test;",
         )
 
+    def test_contextual_singlePos_NULL_reuses_empty_value(self):
+        font = self.build(
+            "feature kern {"
+            "    pos A' <0 0 0 0> C;"
+            "    pos A' <NULL> D;"
+            "    pos B' <NULL> C;"
+            "} kern;"
+        )
+        _, single = font["GPOS"].table.LookupList.Lookup
+        self.assertEqual(single.SubTable[0].Coverage.glyphs, ["A", "B"])
+        self.assertEqual(single.SubTable[0].ValueFormat, 0)
+
     def test_feature_outside_aalt(self):
         self.assertRaisesRegex(
             FeatureLibError,
@@ -966,6 +978,19 @@ class BuilderTest(unittest.TestCase):
     def test_OS2_vendor_padded_with_spaces(self):
         font = self.build('table OS/2 { Vendor "AB"; } OS/2;')
         self.assertEqual(font["OS/2"].achVendID, "AB  ")
+
+    def test_OS2_optical_point_sizes_in_twips(self):
+        # LowerOpSize/UpperOpSize are given in twips (20 x point size) in the
+        # .fea file, whereas the OS/2 table object keeps them in points.
+        # 125 twips is not a whole point size, so it must survive as 6.25.
+        font = self.build("table OS/2 { LowerOpSize 125; UpperOpSize 240; } OS/2;")
+        os2 = font["OS/2"]
+        self.assertEqual(os2.usLowerOpticalPointSize, 6.25)
+        self.assertEqual(os2.usUpperOpticalPointSize, 12)
+        data = os2.compile(font)
+        self.assertEqual(os2.version, 5)
+        self.assertEqual(int.from_bytes(data[-4:-2], "big"), 125)
+        self.assertEqual(int.from_bytes(data[-2:], "big"), 240)
 
     def test_STAT_design_axis_name(self):
         self.assertRaisesRegex(

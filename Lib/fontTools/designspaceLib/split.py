@@ -234,7 +234,11 @@ def _extractSubSpace(
     # subDoc.elidedFallbackName = doc.elidedFallbackName
 
     def maybeExpandDesignLocation(object):
-        if expandLocations:
+        # The sub-document omits location labels, so resolve references to
+        # them even when other locations are left unexpanded.
+        if expandLocations or (
+            isinstance(object, InstanceDescriptor) and object.locationLabel is not None
+        ):
             return object.getFullDesignLocation(doc)
         else:
             return object.designLocation

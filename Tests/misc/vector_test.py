@@ -1,6 +1,7 @@
 import math
 import pytest
 from fontTools.misc.arrayTools import Vector as ArrayVector
+from fontTools.misc.lazyTools import LazyList
 from fontTools.misc.vector import Vector
 
 
@@ -40,6 +41,23 @@ def test_Vector():
         match="'Vector' object has no attribute 'newAttr'",
     ):
         v.newAttr = 12
+
+
+def test_vector_lazy_list_equality():
+    v = Vector([1, 2])
+    items = LazyList([1, 2])
+    assert items == v
+    assert v == items
+    assert not (items != v)
+    assert not (v != items)
+
+    items = LazyList([lambda i: i] * 2)
+    assert items != v
+    assert v != items
+    assert not (items == v)
+    assert not (v == items)
+    assert items.data[0] == 0
+    assert callable(items.data[1])  # Stop at the first mismatch.
 
 
 def test_deprecated():

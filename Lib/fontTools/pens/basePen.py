@@ -450,35 +450,3 @@ def decomposeQuadraticSegment(points):
         quadSegments.append((points[i], impliedPt))
     quadSegments.append((points[-2], points[-1]))
     return quadSegments
-
-
-class _TestPen(BasePen):
-    """Test class that prints PostScript to stdout."""
-
-    def _moveTo(self, pt):
-        print("%s %s moveto" % (pt[0], pt[1]))
-
-    def _lineTo(self, pt):
-        print("%s %s lineto" % (pt[0], pt[1]))
-
-    def _curveToOne(self, bcp1, bcp2, pt):
-        print(
-            "%s %s %s %s %s %s curveto"
-            % (bcp1[0], bcp1[1], bcp2[0], bcp2[1], pt[0], pt[1])
-        )
-
-    def _closePath(self):
-        print("closepath")
-
-
-if __name__ == "__main__":
-    pen = _TestPen(None)
-    pen.moveTo((0, 0))
-    pen.lineTo((0, 100))
-    pen.curveTo((50, 75), (60, 50), (50, 25), (0, 0))
-    pen.closePath()
-
-    pen = _TestPen(None)
-    # testing the "no on-curve point" scenario
-    pen.qCurveTo((0, 0), (0, 100), (100, 100), (100, 0), None)
-    pen.closePath()
