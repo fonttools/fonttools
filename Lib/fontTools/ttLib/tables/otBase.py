@@ -469,7 +469,15 @@ class OTTableWriter(object):
 
                         raise OTLOffsetOverflowError(overflowErrorRecord)
                 elif item.offsetSize == 3:
-                    items[i] = packUInt24(item.subWriter.pos - pos)
+                    offset = item.subWriter.pos - pos
+                    if (
+                        self.tableTag in ("GSUB", "GPOS")
+                        and not 0 <= offset < 0x1000000
+                    ):
+                        raise OTLOffsetOverflowError(
+                            self.getOverflowErrorRecord(item.subWriter)
+                        )
+                    items[i] = packUInt24(offset)
                 else:
                     raise ValueError(item.offsetSize)
 
