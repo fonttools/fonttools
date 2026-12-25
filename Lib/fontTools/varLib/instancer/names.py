@@ -49,11 +49,15 @@ def pruningUnusedNames(varfont):
     from . import log
 
     origNameIDs = getVariationNameIDs(varfont)
+    hadFvar = "fvar" in varfont
 
     yield
 
     log.info("Pruning name table")
     exclude = origNameIDs - getVariationNameIDs(varfont)
+    if hadFvar and "fvar" not in varfont:
+        # NameID 25 is only defined for variable fonts (#2953)
+        exclude.add(NameID.VARIATIONS_POSTSCRIPT_NAME_PREFIX)
     varfont["name"].names[:] = [
         record for record in varfont["name"].names if record.nameID not in exclude
     ]

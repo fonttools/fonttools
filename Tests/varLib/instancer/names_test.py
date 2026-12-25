@@ -29,6 +29,19 @@ def test_pruningUnusedNames(varfont):
     assert "ltag" not in varfont
 
 
+def test_instantiate_drops_variations_ps_name_prefix(varfont):
+    # NameID 25 is only defined for variable fonts (#2953)
+    varfont["name"].setName("TestVariableFont", 25, 3, 1, 0x409)
+
+    instance = instancer.instantiateVariableFont(varfont, {"wght": 400, "wdth": 100})
+    assert "fvar" not in instance
+    assert not any(n.nameID == 25 for n in instance["name"].names)
+
+    partial = instancer.instantiateVariableFont(varfont, {"wght": 700})
+    assert "fvar" in partial
+    assert any(n.nameID == 25 for n in partial["name"].names)
+
+
 def _test_name_records(varfont, expected, isNonRIBBI, platforms=[0x409]):
     nametable = varfont["name"]
     font_names = {
