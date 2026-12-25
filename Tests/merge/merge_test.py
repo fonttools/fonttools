@@ -1,6 +1,7 @@
 import io
 import itertools
 from fontTools import ttLib
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.beyond64k import upper_tables
 from fontTools.fontBuilder import FontBuilder
@@ -860,6 +861,39 @@ def test_merge_preserves_upper_input_family_below_glyph_limit():
     assert "glyf" not in merged
     assert "MAXP" in merged
     assert "maxp" not in merged
+
+
+def test_merge_preserves_glyph_positions():
+    # Some icon font generators write a loose bounding box and side bearings that
+    # match it, which renders the same as a tight one.
+    font = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 3), recalcBBoxes=False)
+    composite, simple = font.getGlyphOrder()[1:]
+    glyf = font["glyf"]
+    pen = TTGlyphPen(None)
+    pen.moveTo((100, 200))
+    pen.lineTo((100, 600))
+    pen.lineTo((400, 600))
+    pen.closePath()
+    glyf[simple] = pen.glyph()
+    pen = TTGlyphPen(glyf)
+    pen.addComponent(simple, (1, 0, 0, 1, 50, 0))
+    glyf[composite] = pen.glyph()
+    for name in (simple, composite):
+        glyph = glyf[name]
+        glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax = 0, 0, 500, 700
+        font["hmtx"][name] = (500, 0)
+    other = ttLib.TTFont(_make_fontfile_with_glyphs(0xE100, 2))
+    for f in (font, other):
+        fb = FontBuilder(font=f)
+        fb.setupVerticalMetrics({name: (1000, 80) for name in f.getGlyphOrder()})
+        fb.setupVerticalHeader()
+
+    merged = _merge_and_recompile([_compile(font), _compile(other)])
+    glyf, hmtx, vmtx = merged["glyf"], merged["hmtx"], merged["vmtx"]
+    assert (glyf[simple].xMin, glyf[simple].yMax) == (100, 600)
+    assert (hmtx[simple], vmtx[simple]) == ((500, 100), (1000, 180))
+    assert (glyf[composite].xMin, glyf[composite].yMax) == (150, 600)
+    assert (hmtx[composite], vmtx[composite]) == ((500, 150), (1000, 180))
 
 
 def _make_fontfile_with_MATH(glyphs, **kwargs):
