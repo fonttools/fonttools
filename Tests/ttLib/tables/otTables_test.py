@@ -1393,6 +1393,96 @@ class SplitMultipleSubstTest:
         assert newMapping == {"d": 5, "e": 1}
 
 
+@pytest.mark.parametrize(
+    "cls, attr, item",
+    [
+        (otTables.MultipleSubst, "mapping", "Sequence"),
+        (otTables.AlternateSubst, "alternates", "AlternateSet"),
+        (otTables.LigatureSubst, "ligatures", "LigatureSet"),
+    ],
+)
+def test_extended_subst_overflow(cls, attr, item):
+    from fontTools.ttLib.tables.otBase import OTLOffsetOverflowError
+
+    font = SparseFakeFont({"a": 0x10000, "b": 0x10001, "c": 0x10002})
+    sub = cls()
+    if cls is otTables.LigatureSubst:
+        sub.ligatures = {("a", "b"): "c", ("b", "c"): "a"}
+    else:
+        setattr(sub, attr, {"a": ["c"], "b": ["a"]})
+    # Force the second 24-bit offset out of range without allocating 16 MB.
+    lookup = OTTableWriter(tableTag="GSUB")
+    lookup.repeatIndex = 0
+    writer = lookup.getSubWriter()
+    writer.name, writer.repeatIndex, writer.pos = "SubTable", 0, 0
+    child = writer.getSubWriter()
+    child.name, child.repeatIndex, child.pos = item, 1, 0x1000000
+    writer.writeSubTable(child, offsetSize=3)
+    with pytest.raises(OTLOffsetOverflowError) as exc:
+        writer.getData()
+    record = exc.value.value
+    assert record.itemName == item and record.itemIndex == 1
+    other = cls()
+    splitter = otTables.splitTable["GSUB"][cls.LookupType]
+    assert splitter(sub, other, record)
+    for part in [sub, other]:
+        assert len(getattr(part, attr)) == 1
+        assert compileTable(part, font).startswith("0002")
+        assert not splitter(part, cls(), record)
+
+
+def test_splitLigatureSubst_nested_offset():
+    from fontTools.ttLib.tables.otBase import OverflowErrorRecord
+
+    left = otTables.LigatureSubst()
+    right = otTables.LigatureSubst()
+    left.ligatures = {("b", "c"): "x", ("a", "a"): "y", ("b", "a"): "z"}
+    record = OverflowErrorRecord(("GSUB", 0, 0, "LigatureSet.Ligature", 1))
+    assert otTables.splitLigatureSubst(left, right, record)
+    assert list(left.ligatures) == [("a", "a")]
+    assert list(right.ligatures) == [("b", "c"), ("b", "a")]
+    assert not otTables.splitLigatureSubst(right, otTables.LigatureSubst(), record)
+
+
+@pytest.mark.parametrize("format", [3, 4])
+def test_splitPairPos_extended_formats(format):
+    from fontTools.otlLib.builder import (
+        buildPairPosClassesSubtable,
+        buildPairPosGlyphsSubtable,
+        buildValue,
+    )
+    from fontTools.varLib.builder import buildVarDevTable
+
+    font = TTFont()
+    font.setGlyphOrder([f"g{i}" for i in range(0x10000)] + ["a", "b", "c"])
+    glyphMap = font.getReverseGlyphMap()
+    pairs = {
+        (g, "c"): (buildValue({"XAdvDevice": buildVarDevTable(i)}), None)
+        for i, g in enumerate(["a", "b"], 1)
+    }
+    if format == 3:
+        left = buildPairPosGlyphsSubtable(pairs, glyphMap)
+    else:
+        left = buildPairPosClassesSubtable(
+            {((a,), (b,)): values for (a, b), values in pairs.items()}, glyphMap
+        )
+    right = otTables.PairPos()
+    assert otTables.splitPairPos(left, right, None)
+    for i, (glyph, subtable) in enumerate(zip("ab", [left, right]), 1):
+        data = compileTable(subtable, font)
+        subtable = decompileTable(otTables.PairPos(), data, font)
+        assert subtable.Format == format
+        assert subtable.Coverage.glyphs == [glyph]
+        if format == 3:
+            (pairSet,) = subtable.PairSet
+            (record,) = pairSet.PairValueRecord
+            assert record.SecondGlyph == "c"
+        else:
+            (row,) = subtable.Class1Record
+            record = row.Class2Record[subtable.ClassDef2.classDefs["c"]]
+        assert record.Value1.XAdvDevice.EndSize == i
+
+
 def test_fixLookupOverFlows_promotes_lookup_to_extension():
     from fontTools.ttLib.tables.otBase import OverflowErrorRecord
 
@@ -1498,7 +1588,8 @@ def test_fixLookupOverFlows_subtable_overflow_does_not_log_lookuplist_message(ca
     )
 
 
-def test_splitMarkBasePos():
+@pytest.mark.parametrize("extended", [False, True])
+def test_splitMarkBasePos(extended):
     from fontTools.otlLib.builder import buildAnchor, buildMarkBasePosSubtable
 
     marks = {
@@ -1517,6 +1608,8 @@ def test_splitMarkBasePos():
         },
     }
     glyphOrder = ["a", "c", "acutecomb", "gravecomb", "cedillacomb"]
+    if extended:
+        glyphOrder = [f"g{i}" for i in range(0x10000)] + glyphOrder
     glyphMap = {g: i for i, g in enumerate(glyphOrder)}
 
     oldSubTable = buildMarkBasePosSubtable(marks, bases, glyphMap)
@@ -1525,6 +1618,15 @@ def test_splitMarkBasePos():
     ok = otTables.splitMarkBasePos(oldSubTable, newSubTable, overflowRecord=None)
 
     assert ok
+    if extended:
+        font = SparseFakeFont(glyphMap)
+        for subtable in (oldSubTable, newSubTable):
+            data = compileTable(subtable, font)
+            rebuilt = decompileTable(otTables.MarkBasePos(), data, font)
+            assert rebuilt.Format == 2
+            assert rebuilt.MarkCoverage.glyphs == subtable.MarkCoverage.glyphs
+            assert rebuilt.BaseArray.BaseRecord[1].BaseAnchor[0].XCoordinate == 300
+        return
 
     assert getXML(oldSubTable.toXML) == [
         '<MarkBasePos Format="1">',
@@ -1635,26 +1737,32 @@ def test_splitSinglePos():
     assert newSubTable.ValueCount == 2
 
 
-def test_splitSinglePos_format1():
-    # Format 1 has a single shared Value with nothing to split.
+@pytest.mark.parametrize("format", [1, 3])
+def test_splitSinglePos_shared_value(format):
     subTable = otTables.SinglePos()
-    subTable.Format = 1
+    subTable.Format = format
     subTable.Coverage = otTables.Coverage()
     subTable.Coverage.glyphs = ["a", "b"]
     assert not otTables.splitSinglePos(subTable, otTables.SinglePos(), None)
 
 
-def test_splitSinglePos_overflow_end_to_end():
+@pytest.mark.parametrize("extended", [False, True])
+def test_splitSinglePos_overflow_end_to_end(extended):
     # A SinglePos Format 2 whose ValueArray pushes its own Coverage offset past
     # uint16 must be split when packing. With ValueFormat=1 (2 bytes per Value)
     # the Coverage offset is ~8 + 2*N bytes, so it overflows above ~32763 glyphs.
     # https://github.com/fonttools/fonttools/issues/4091
     from fontTools.ttLib import TTFont, getTableClass
 
-    N = 40000
+    # Format 4 widens the Coverage offset, but a device offset in the
+    # first ValueRecord still has to reach past the entire Value array.
+    from fontTools.varLib.builder import buildVarDevTable
+
+    N = 17000 if extended else 40000
     glyphs = [f"g{i}" for i in range(N)]
     font = TTFont()
-    font.setGlyphOrder([".notdef"] + glyphs)
+    padding = [f"pad{i}" for i in range(0xFFFF)] if extended else []
+    font.setGlyphOrder([".notdef"] + padding + glyphs)
     # exercise the pure-fontTools overflow recovery, not the harfbuzz repacker
     font.cfg["fontTools.ttLib.tables.otBase:USE_HARFBUZZ_REPACKER"] = False
 
@@ -1668,6 +1776,10 @@ def test_splitSinglePos_overflow_end_to_end():
         value = otTables.ValueRecord()
         value.XPlacement = -(i % 100 + 1)
         subTable.Value.append(value)
+
+    if extended:
+        subTable.ValueFormat |= 0x0040  # XAdvDevice
+        subTable.Value[0].XAdvDevice = buildVarDevTable(42)
 
     lookup = otTables.Lookup()
     lookup.LookupType = 1
@@ -1704,11 +1816,17 @@ def test_splitSinglePos_overflow_end_to_end():
     table.table = gpos
     font["GPOS"] = table
 
+    if extended:
+        upper_tables(font, tables=["GPOS"])
     data = table.compile(font)
 
     rebuilt = getTableClass("GPOS")()
     rebuilt.decompile(data, font)
-    subTables = rebuilt.table.LookupList.Lookup[0].SubTable
+    lookups = rebuilt.table.LookupList2 if extended else rebuilt.table.LookupList
+    subTables = lookups.Lookup[0].SubTable
+    if extended:
+        assert all(st.Format == 4 for st in subTables)
+        assert subTables[0].Value[0].XAdvDevice.EndSize == 42
     assert len(subTables) > 1  # the oversized subtable was split
     coverage = [g for st in subTables for g in st.Coverage.glyphs]
     values = [v.XPlacement for st in subTables for v in st.Value]

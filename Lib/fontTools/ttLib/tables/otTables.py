@@ -2415,92 +2415,55 @@ def fixLookupOverFlows(ttf, overflowRecord):
     return ok
 
 
+def _splitSubst(mapping, newMapping, overflowRecord, recordName):
+    # High-level ligature mappings use tuples of components as keys.
+    # Keep all rules for the same first glyph together, in priority order.
+    tuples = isinstance(next(iter(mapping), None), tuple)
+    glyphs = sorted({key[0] for key in mapping} if tuples else mapping)
+    if len(glyphs) < 2:
+        return False
+    # For a direct offset back up one item to leave room for Coverage.
+    # For nested offsets (e.g. LigatureSet.Ligature), or when the first
+    # two offsets overflow, bisect instead. Both halves must make progress.
+    split = len(glyphs) // 2
+    if overflowRecord.itemName == recordName and 1 < overflowRecord.itemIndex < len(
+        glyphs
+    ):
+        split = overflowRecord.itemIndex - 1
+    move = set(glyphs[split:])
+    for key in list(mapping):
+        if (key[0] if tuples else key) in move:
+            newMapping[key] = mapping.pop(key)
+    return True
+
+
 def splitMultipleSubst(oldSubTable, newSubTable, overflowRecord):
-    ok = 1
-    oldMapping = sorted(oldSubTable.mapping.items())
-    oldLen = len(oldMapping)
-
-    if overflowRecord.itemName in ["Coverage", "RangeRecord"]:
-        # Coverage table is written last. Overflow is to or within the
-        # the coverage table. We will just cut the subtable in half.
-        newLen = oldLen // 2
-
-    elif overflowRecord.itemName == "Sequence":
-        # We just need to back up by two items from the overflowed
-        # Sequence index to make sure the offset to the Coverage table
-        # doesn't overflow.
-        newLen = overflowRecord.itemIndex - 1
-
     newSubTable.mapping = {}
-    for i in range(newLen, oldLen):
-        item = oldMapping[i]
-        key = item[0]
-        newSubTable.mapping[key] = item[1]
-        del oldSubTable.mapping[key]
-
-    return ok
+    return _splitSubst(
+        oldSubTable.mapping, newSubTable.mapping, overflowRecord, "Sequence"
+    )
 
 
 def splitAlternateSubst(oldSubTable, newSubTable, overflowRecord):
-    ok = 1
     if hasattr(oldSubTable, "sortCoverageLast"):
         newSubTable.sortCoverageLast = oldSubTable.sortCoverageLast
-
-    oldAlts = sorted(oldSubTable.alternates.items())
-    oldLen = len(oldAlts)
-
-    if overflowRecord.itemName in ["Coverage", "RangeRecord"]:
-        # Coverage table is written last. overflow is to or within the
-        # the coverage table. We will just cut the subtable in half.
-        newLen = oldLen // 2
-
-    elif overflowRecord.itemName == "AlternateSet":
-        # We just need to back up by two items
-        # from the overflowed AlternateSet index to make sure the offset
-        # to the Coverage table doesn't overflow.
-        newLen = overflowRecord.itemIndex - 1
-
     newSubTable.alternates = {}
-    for i in range(newLen, oldLen):
-        item = oldAlts[i]
-        key = item[0]
-        newSubTable.alternates[key] = item[1]
-        del oldSubTable.alternates[key]
-
-    return ok
+    return _splitSubst(
+        oldSubTable.alternates, newSubTable.alternates, overflowRecord, "AlternateSet"
+    )
 
 
 def splitLigatureSubst(oldSubTable, newSubTable, overflowRecord):
-    ok = 1
-    oldLigs = sorted(oldSubTable.ligatures.items())
-    oldLen = len(oldLigs)
-
-    if overflowRecord.itemName in ["Coverage", "RangeRecord"]:
-        # Coverage table is written last. overflow is to or within the
-        # the coverage table. We will just cut the subtable in half.
-        newLen = oldLen // 2
-
-    elif overflowRecord.itemName == "LigatureSet":
-        # We just need to back up by two items
-        # from the overflowed AlternateSet index to make sure the offset
-        # to the Coverage table doesn't overflow.
-        newLen = overflowRecord.itemIndex - 1
-
     newSubTable.ligatures = {}
-    for i in range(newLen, oldLen):
-        item = oldLigs[i]
-        key = item[0]
-        newSubTable.ligatures[key] = item[1]
-        del oldSubTable.ligatures[key]
-
-    return ok
+    return _splitSubst(
+        oldSubTable.ligatures, newSubTable.ligatures, overflowRecord, "LigatureSet"
+    )
 
 
 def splitSinglePos(oldSubTable, newSubTable, overflowRecord):
-    # Only Format 2 (one Value per covered glyph) is worth splitting; a Format 1
-    # subtable shares a single Value across its whole Coverage, so there is
-    # nothing worth splitting.
-    if oldSubTable.Format != 2 or len(oldSubTable.Coverage.glyphs) <= 1:
+    # Formats 2 and 4 have one ValueRecord per covered glyph. Formats 1
+    # and 3 share a single value across the coverage.
+    if oldSubTable.Format not in (2, 4) or len(oldSubTable.Coverage.glyphs) <= 1:
         return False
 
     newSubTable.Format = oldSubTable.Format
@@ -2527,7 +2490,8 @@ def splitPairPos(oldSubTable, newSubTable, overflowRecord):
     st = oldSubTable
     ok = False
     newSubTable.Format = oldSubTable.Format
-    if oldSubTable.Format == 1 and len(oldSubTable.PairSet) > 1:
+    # Extended PairPos formats still have 16-bit offsets in ValueRecords.
+    if oldSubTable.Format in (1, 3) and len(oldSubTable.PairSet) > 1:
         for name in "ValueFormat1", "ValueFormat2":
             setattr(newSubTable, name, getattr(oldSubTable, name))
 
@@ -2551,7 +2515,7 @@ def splitPairPos(oldSubTable, newSubTable, overflowRecord):
 
         ok = True
 
-    elif oldSubTable.Format == 2 and len(oldSubTable.Class1Record) > 1:
+    elif oldSubTable.Format in (2, 4) and len(oldSubTable.Class1Record) > 1:
         if not hasattr(oldSubTable, "Class2Count"):
             oldSubTable.Class2Count = len(oldSubTable.Class1Record[0].Class2Record)
         for name in "Class2Count", "ClassDef2", "ValueFormat1", "ValueFormat2":
@@ -2716,9 +2680,6 @@ def fixSubTableOverFlows(ttf, overflowRecord):
         newSubTable = newSubTableClass()
         toInsert = newSubTable
 
-    if hasattr(lookup, "SubTableCount"):  # may not be defined yet.
-        lookup.SubTableCount = lookup.SubTableCount + 1
-
     try:
         splitFunc = splitTable[overflowRecord.tableType][subTableType]
     except KeyError:
@@ -2732,6 +2693,8 @@ def fixSubTableOverFlows(ttf, overflowRecord):
     ok = splitFunc(subtable, newSubTable, overflowRecord)
     if ok:
         lookup.SubTable.insert(subIndex + 1, toInsert)
+        if hasattr(lookup, "SubTableCount"):
+            lookup.SubTableCount = len(lookup.SubTable)
     return ok
 
 
