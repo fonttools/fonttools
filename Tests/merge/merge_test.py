@@ -458,6 +458,28 @@ def test_merge_ttfont_inputs(first_in_memory, tmp_path):
     assert merged["hmtx"].metrics[cmap[0xE001]] == (777, 11)
 
 
+@pytest.mark.parametrize("first_count", [2, 0xFFFF])
+def test_merge_default_uvs_with_shared_base(first_count):
+    # Both inputs map the same character. The first owns the nominal glyph
+    # and the shared sequence, but the second owns the other sequence.
+    first = ttLib.TTFont(_make_fontfile_with_glyphs(0x10000, first_count))
+    second = ttLib.TTFont(_make_fontfile_with_glyphs(0x10000, 2))
+    shared = (0x10000, 0xE0100, None)
+    FontBuilder(font=first).setupCharacterMap(first.getBestCmap(), uvs=[shared])
+    FontBuilder(font=second).setupCharacterMap(
+        second.getBestCmap(), uvs=[shared, (0x10000, 0xE0101, None)]
+    )
+
+    merged = _merge_and_recompile([first, second])
+    assert merged.getGlyphID(merged.getBestCmap()[0x10000]) == 1
+    uvs = merged["cmap"].getcmap(0, 5)
+    assert uvs.uvsDict == {
+        0xE0100: [(0x10000, None)],
+        0xE0101: [(0x10000, merged.getGlyphOrder()[-1])],
+    }
+    assert uvs.format == (15 if first_count == 0xFFFF else 14)
+
+
 @pytest.mark.parametrize("first_format", [14, 15])
 @pytest.mark.parametrize("second_format", [14, 15])
 @pytest.mark.parametrize("high_glyph_ids", [False, True])
