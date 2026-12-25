@@ -110,6 +110,16 @@ class PointInsidePenTest(unittest.TestCase):
         pen.closePath()
         self.assertEqual(pen.getWinding(), 0)
 
+    def test_qCurve_endpoint_on_ray(self):
+        # Degree elevation leaves a tiny cubic term, so solveCubic returns the
+        # root at the end of this curve as 1.0000000000000002.
+        for even_odd in (False, True):
+            pen = PointInsidePen(None, (-3.5, 2), even_odd)
+            pen.moveTo((-3, 5))
+            pen.qCurveTo((-5, -2), (-3, 2))
+            pen.closePath()
+            self.assertTrue(pen.getResult())
+
     def test_qCurve(self):
         def draw_qCurves(pen):
             pen.moveTo((0, 0))
