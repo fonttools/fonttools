@@ -14,6 +14,9 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.reorderGlyphs import reorderGlyphs
 from fontTools.ttLib.tables import otTables
+from fontTools.ttLib.tables.BitmapGlyphMetrics import BigGlyphMetrics
+from fontTools.ttLib.tables.E_B_D_T_ import EbdtComponent, ebdt_bitmap_format_9
+from fontTools.ttLib.tables.E_B_L_C_ import eblc_index_sub_table_2
 from fontTools.varLib import builder
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -210,6 +213,104 @@ def test_reorder_glyphs_fdselect(cff2, source):
         data = BytesIO()
         font.save(data)
         assert outlines(TTFont(BytesIO(data.getvalue()))) == expected
+
+
+@pytest.mark.parametrize(
+    "order, expected",
+    [
+        (
+            ["registered", "eight", "uni2049"],
+            [["registered", "eight"], ["uni2049"]],
+        ),
+        # "uni2049" moves between the glyphs of the other subtable
+        (
+            ["eight", "uni2049", "registered"],
+            [["eight"], ["uni2049"], ["registered"]],
+        ),
+    ],
+)
+def test_reorder_glyphs_color_bitmaps(order, expected):
+    font = TTFont()
+    font.importXML(
+        DATA_DIR.parent / "tables/data/NotoColorEmoji.subset.index_format_3.ttx"
+    )
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+    images = {n: g.imageData for n, g in font["CBDT"].strikeData[0].items()}
+
+    reorderGlyphs(font, [".notdef"] + order)
+    output = BytesIO()
+    font.save(output)
+
+    font = TTFont(output)
+    assert [sub.names for sub in font["CBLC"].strikes[0].indexSubTables] == expected
+    assert {n: g.imageData for n, g in font["CBDT"].strikeData[0].items()} == images
+
+
+def test_reorder_glyphs_bitmap_index_format_2():
+    # index format 2 can only hold consecutive glyph IDs
+    font = TTFont()
+    font.importXML(
+        DATA_DIR.parent / "tables/data/NotoColorEmoji.subset.index_format_3.ttx"
+    )
+    subtable = eblc_index_sub_table_2(b"", font)
+    del subtable.data, subtable.ttFont
+    subtable.indexFormat, subtable.imageFormat = 2, 17
+    subtable.imageSize = 4096
+    subtable.metrics = BigGlyphMetrics()
+    for name in (
+        "height width horiBearingX horiBearingY horiAdvance "
+        "vertBearingX vertBearingY vertAdvance"
+    ).split():
+        setattr(subtable.metrics, name, 0)
+    subtable.names = ["eight", "registered"]
+    font["CBLC"].strikes[0].indexSubTables = [subtable]
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+    images = {n: g.imageData for n, g in font["CBDT"].strikeData[0].items()}
+
+    # "uni2049" moves in between, so the subtable has to be split
+    reorderGlyphs(font, [".notdef", "eight", "uni2049", "registered"])
+    output = BytesIO()
+    font.save(output)
+
+    font = TTFont(output)
+    subtables = font["CBLC"].strikes[0].indexSubTables
+    assert [sub.names for sub in subtables] == [["eight"], ["registered"]]
+    assert {n: g.imageData for n, g in font["CBDT"].strikeData[0].items()} == images
+
+
+def test_reorder_glyphs_composite_bitmap():
+    font = TTFont()
+    font.importXML(
+        DATA_DIR.parent / "tables/data/NotoColorEmoji.subset.index_format_3.ttx"
+    )
+    # make "uni2049" a composite of "eight"
+    component = EbdtComponent()
+    component.name, component.xOffset, component.yOffset = "eight", 0, 0
+    glyph = ebdt_bitmap_format_9(b"", font)
+    del glyph.data, glyph.ttFont
+    glyph.metrics = BigGlyphMetrics()
+    for name in (
+        "height width horiBearingX horiBearingY horiAdvance "
+        "vertBearingX vertBearingY vertAdvance"
+    ).split():
+        setattr(glyph.metrics, name, 0)
+    glyph.componentArray = [component]
+    font["CBDT"].strikeData[0]["uni2049"] = glyph
+    font["CBLC"].strikes[0].indexSubTables[1].imageFormat = 9
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+
+    reorderGlyphs(font, [".notdef", "registered", "eight", "uni2049"])
+    output = BytesIO()
+    font.save(output)
+
+    glyph = TTFont(output)["CBDT"].strikeData[0]["uni2049"]
+    assert [c.name for c in glyph.componentArray] == ["eight"]
 
 
 def test_reorder_glyphs_math_null_coverage():

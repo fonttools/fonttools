@@ -11,6 +11,7 @@ from fontTools.ttLib.tables import otBase
 from fontTools.ttLib.tables import otTables as ot
 from fontTools.varLib import builder
 from abc import ABC, abstractmethod
+from copy import copy
 from dataclasses import dataclass
 from collections import deque
 from typing import (
@@ -245,6 +246,37 @@ _REORDER_RULES[(ot.LigCaretList2, None)] = _REORDER_RULES[(ot.LigCaretList, None
 SubTablePath = Tuple[otBase.BaseTable.SubTableEntry, ...]
 
 
+_BITMAP_TABLES = (("EBLC", "EBDT"), ("CBLC", "CBDT"), ("bloc", "bdat"))
+
+
+def _reorder_bitmap_index(font: ttLib.TTFont, tag: str, data_tag: str):
+    """Regroup the glyphs of the ``EBLC``-like index subtables by glyph ID.
+
+    Each subtable covers a range of glyph IDs, which must not overlap the other
+    ranges, so a subtable is split where another one's glyphs now fall inside it.
+    """
+    for strike, glyphs in zip(font[tag].strikes, font[data_tag].strikeData):
+        sources = {name: sub for sub in strike.indexSubTables for name in sub.names}
+        subtables = []
+        source = None
+        last_gid = None
+        for name in sorted(sources, key=font.getGlyphID):
+            gid = font.getGlyphID(name)
+            # Format 2 can only hold consecutive glyph IDs.
+            if sources[name] is not source or (
+                source.indexFormat == 2 and gid != last_gid + 1
+            ):
+                source = sources[name]
+                subtables.append(copy(source))
+                subtables[-1].names = []
+            subtables[-1].names.append(name)
+            last_gid = gid
+            # Glyphs sharing one bitmap would break up the data of their new
+            # subtables: give each of them its own copy.
+            glyphs[name] = copy(glyphs[name])
+        strike.indexSubTables = subtables
+
+
 def _bfs_base_table(
     root: otBase.BaseTable, root_accessor: str
 ) -> Iterable[SubTablePath]:
@@ -301,6 +333,14 @@ def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
     if not_loaded:
         raise ValueError(f"Everything should be loaded, following aren't: {not_loaded}")
 
+    # Composite bitmap glyphs are decoded on first access, and read their
+    # component glyph IDs then.
+    for _, data_tag in _BITMAP_TABLES:
+        if data_tag in font:
+            for glyphs in font[data_tag].strikeData:
+                for glyph in glyphs.values():
+                    glyph.ensureDecompiled()
+
     # Read the charstrings before changing the glyph order: CFF2 has no charset,
     # and takes the names of its charstrings from the font's glyph order when
     # they are first read.
@@ -332,6 +372,11 @@ def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
                 ]
                 mapping = builder.buildVarIdxMap(var_idxes, old_glyph_order)
                 setattr(font[tag].table, attr, mapping)
+
+    if new_glyph_order != old_glyph_order:
+        for tag, data_tag in _BITMAP_TABLES:
+            if tag in font and data_tag in font:
+                _reorder_bitmap_index(font, tag, data_tag)
 
     for tag, charstrings in cff_charstrings.items():
         top_dict = font[tag].cff.topDictIndex[0]
