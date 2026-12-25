@@ -2527,7 +2527,8 @@ def splitPairPos(oldSubTable, newSubTable, overflowRecord):
     st = oldSubTable
     ok = False
     newSubTable.Format = oldSubTable.Format
-    if oldSubTable.Format == 1 and len(oldSubTable.PairSet) > 1:
+    # Extended PairPos formats still have 16-bit offsets in ValueRecords.
+    if oldSubTable.Format in (1, 3) and len(oldSubTable.PairSet) > 1:
         for name in "ValueFormat1", "ValueFormat2":
             setattr(newSubTable, name, getattr(oldSubTable, name))
 
@@ -2551,7 +2552,7 @@ def splitPairPos(oldSubTable, newSubTable, overflowRecord):
 
         ok = True
 
-    elif oldSubTable.Format == 2 and len(oldSubTable.Class1Record) > 1:
+    elif oldSubTable.Format in (2, 4) and len(oldSubTable.Class1Record) > 1:
         if not hasattr(oldSubTable, "Class2Count"):
             oldSubTable.Class2Count = len(oldSubTable.Class1Record[0].Class2Record)
         for name in "Class2Count", "ClassDef2", "ValueFormat1", "ValueFormat2":

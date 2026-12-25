@@ -1393,6 +1393,45 @@ class SplitMultipleSubstTest:
         assert newMapping == {"d": 5, "e": 1}
 
 
+@pytest.mark.parametrize("format", [3, 4])
+def test_splitPairPos_extended_formats(format):
+    from fontTools.otlLib.builder import (
+        buildPairPosClassesSubtable,
+        buildPairPosGlyphsSubtable,
+        buildValue,
+    )
+    from fontTools.varLib.builder import buildVarDevTable
+
+    font = TTFont()
+    font.setGlyphOrder([f"g{i}" for i in range(0x10000)] + ["a", "b", "c"])
+    glyphMap = font.getReverseGlyphMap()
+    pairs = {
+        (g, "c"): (buildValue({"XAdvDevice": buildVarDevTable(i)}), None)
+        for i, g in enumerate(["a", "b"], 1)
+    }
+    if format == 3:
+        left = buildPairPosGlyphsSubtable(pairs, glyphMap)
+    else:
+        left = buildPairPosClassesSubtable(
+            {((a,), (b,)): values for (a, b), values in pairs.items()}, glyphMap
+        )
+    right = otTables.PairPos()
+    assert otTables.splitPairPos(left, right, None)
+    for i, (glyph, subtable) in enumerate(zip("ab", [left, right]), 1):
+        data = compileTable(subtable, font)
+        subtable = decompileTable(otTables.PairPos(), data, font)
+        assert subtable.Format == format
+        assert subtable.Coverage.glyphs == [glyph]
+        if format == 3:
+            (pairSet,) = subtable.PairSet
+            (record,) = pairSet.PairValueRecord
+            assert record.SecondGlyph == "c"
+        else:
+            (row,) = subtable.Class1Record
+            record = row.Class2Record[subtable.ClassDef2.classDefs["c"]]
+        assert record.Value1.XAdvDevice.EndSize == i
+
+
 def test_fixLookupOverFlows_promotes_lookup_to_extension():
     from fontTools.ttLib.tables.otBase import OverflowErrorRecord
 
