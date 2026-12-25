@@ -432,6 +432,44 @@ def test_merge_sorts_feature_records(table, shared, unique, rule):
     assert features_by_script == {"grek": (unique, 1), "latn": (shared, 2)}
 
 
+@pytest.mark.parametrize("required", [(True, False), (False, True), (True, True)])
+def test_merge_required_features(required):
+    fonts = []
+    substitutions = []
+    for first_gid, tag, is_required in zip(
+        (0xE100, 0xE200), ("ss01", "ss02"), required
+    ):
+        font = ttLib.TTFont(_make_fontfile_with_glyphs(first_gid, 3))
+        glyph1, glyph2 = font.getGlyphOrder()[1:]
+        flag = " required" if is_required else ""
+        addOpenTypeFeaturesFromString(
+            font,
+            f"feature {tag} {{ script latn; language dflt{flag};"
+            f" sub {glyph1} by {glyph2}; }} {tag};",
+        )
+        fonts.append(_compile(font))
+        substitutions.append({glyph1: glyph2})
+
+    gsub = _merge_and_recompile(fonts)["GSUB"].table
+
+    def lookups(index):
+        return [
+            gsub.LookupList.Lookup[i].SubTable[0].mapping
+            for i in gsub.FeatureList.FeatureRecord[index].Feature.LookupListIndex
+        ]
+
+    (script,) = [
+        s.Script for s in gsub.ScriptList.ScriptRecord if s.ScriptTag == "latn"
+    ]
+    langSys = script.DefaultLangSys
+    assert lookups(langSys.ReqFeatureIndex) == [
+        s for s, r in zip(substitutions, required) if r
+    ]
+    assert [m for i in langSys.FeatureIndex for m in lookups(i)] == [
+        s for s, r in zip(substitutions, required) if not r
+    ]
+
+
 @pytest.mark.parametrize("first_in_memory", [False, True])
 def test_merge_ttfont_inputs(first_in_memory, tmp_path):
     first = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 2))
