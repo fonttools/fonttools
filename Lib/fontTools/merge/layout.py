@@ -63,15 +63,25 @@ def mergeFeatureLists(lst):
     return ret
 
 
+def mergeRequiredFeatures(lst):
+    if not lst:
+        return 0xFFFF
+    # A LangSys can only have one required feature. It is always applied, whatever
+    # its tag is, so keep the first tag and combine the lookups.
+    self = otTables.FeatureRecord()
+    self.FeatureTag = lst[0].FeatureTag
+    self.Feature = mergeFeatures([f.Feature for f in lst])
+    return self
+
+
 def mergeLangSyses(lst):
     assert lst
 
-    # TODO Support merging ReqFeatureIndex
-    assert all(l.ReqFeatureIndex == 0xFFFF for l in lst)
-
     self = otTables.LangSys()
     self.LookupOrder = None
-    self.ReqFeatureIndex = 0xFFFF
+    self.ReqFeatureIndex = mergeRequiredFeatures(
+        [l.ReqFeatureIndex for l in lst if l.ReqFeatureIndex != 0xFFFF]
+    )
     self.FeatureIndex = mergeFeatureLists(
         [l.FeatureIndex for l in lst if l.FeatureIndex]
     )
