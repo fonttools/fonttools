@@ -355,7 +355,16 @@ def visit(visitor, obj, attr, cff):
                 if value is None:
                     continue
                 if isinstance(value, list):
-                    _cff_scale(visitor, value)
+                    # A blended value is a list of default value and deltas, with
+                    # no trailing blend count as charstring arguments have.
+                    value[:] = [
+                        (
+                            [visitor.scale(x) for x in v]
+                            if isinstance(v, list)
+                            else visitor.scale(v)
+                        )
+                        for v in value
+                    ]
                 else:
                     setattr(private, attr, visitor.scale(value))
 
