@@ -432,6 +432,34 @@ def test_merge_sorts_feature_records(table, shared, unique, rule):
     assert features_by_script == {"grek": (unique, 1), "latn": (shared, 2)}
 
 
+@pytest.mark.parametrize(
+    "table, rule", [("GSUB", "sub {} by {}"), ("GPOS", "pos {} -20")]
+)
+def test_merge_language_falls_back_to_each_inputs_default(table, rule):
+    fonts = []
+    for first_gid in (0xE100, 0xE200):
+        font = ttLib.TTFont(_make_fontfile_with_glyphs(first_gid, 4))
+        a, b, c = font.getGlyphOrder()[1:]
+        features = f"feature test {{ script arab; {rule.format(a, b)};"
+        if fonts:
+            features += f" language ARA exclude_dflt; {rule.format(b, c)};"
+        addOpenTypeFeaturesFromString(font, features + " } test;")
+        fonts.append(_compile(font))
+
+    layout = _merge_and_recompile(fonts)[table].table
+    (script,) = layout.ScriptList.ScriptRecord
+    (arabic,) = script.Script.LangSysRecord
+    assert arabic.LangSysTag == "ARA "
+
+    def lookups(langsys):
+        (index,) = langsys.FeatureIndex
+        return layout.FeatureList.FeatureRecord[index].Feature.LookupListIndex
+
+    # The second font's ARA replaces only its own default lookup.
+    assert lookups(script.Script.DefaultLangSys) == [0, 1]
+    assert lookups(arabic.LangSys) == [0, 2]
+
+
 @pytest.mark.parametrize("extended", [False, True])
 def test_merge_synthetic_locl_precedes_source_locl(extended):
     first = _make_fontfile_with_glyphs(0x5B57, 2)
