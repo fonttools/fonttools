@@ -12,6 +12,7 @@ from fontTools.misc.textTools import (
     safeEval,
 )
 from fontTools.misc.encodingTools import getEncoding
+from fontTools.misc.xmlWriter import ILLEGAL_XML_CHARS, REPLACEMENT
 from fontTools.ttLib import newTable
 from fontTools.ttLib.ttVisitor import TTVisitor
 from fontTools import ttLib
@@ -623,6 +624,13 @@ class NameRecord(object):
         if unistr is not None:
             writer.write(unistr)
         else:
+            if any(c in ILLEGAL_XML_CHARS for c in self.string):
+                log.warning(
+                    "nameID %s: illegal XML characters in the name record "
+                    "string are replaced with %r in the TTX output",
+                    self.nameID,
+                    REPLACEMENT,
+                )
             writer.write8bit(self.string)
         writer.newline()
         writer.endtag("namerecord")
