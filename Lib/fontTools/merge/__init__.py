@@ -28,6 +28,7 @@ from fontTools.merge.cmap import (
 )
 from fontTools.merge.layout import layoutPreMerge, layoutPostMerge
 from fontTools.merge.options import Options
+from fontTools.merge.variations import checkVariationAxes, mergeLayoutVarStore
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
 import fontTools.merge.tables
 from fontTools.misc.loggingTools import Timer
@@ -85,6 +86,10 @@ class Merger(object):
     Restrictions:
 
     - All fonts must have the same units per em.
+    - When merging variable TrueType fonts, put a variable font first. Its
+      axes, named instances and STAT are used for the output. Other inputs
+      may be static. Variable inputs must match the axis order, ranges and avar
+      mappings. FeatureVariations are unsupported. MVAR is dropped.
     - If duplicate glyph disambiguation takes place as described above then the
       fonts must have a ``GSUB`` table.
 
@@ -160,6 +165,7 @@ class Merger(object):
         mega = ttLib.TTFont(sfntVersion=sfntVersion)
         mega.setGlyphOrder(self.glyphOrder)
 
+        self._layoutVarStore = None
         for font in fonts:
             # Inputs are owned by the merger; normalize without restoring them.
             # The output is upgraded before serialization when needed.
@@ -170,6 +176,8 @@ class Merger(object):
 
         allTags = reduce(set.union, (list(font.keys()) for font in fonts), set())
         allTags.remove("GlyphOrder")
+        if "fvar" in allTags and "fvar" not in self.options.drop_tables:
+            checkVariationAxes(fonts, self.options.drop_tables)
 
         for tag in sorted(allTags):
             if tag in self.options.drop_tables:
@@ -189,6 +197,9 @@ class Merger(object):
                 else:
                     log.info("Dropped '%s'.", tag)
 
+        if self._layoutVarStore is not None:
+            mega["GDEF"].table.VarStore = self._layoutVarStore
+        del self._layoutVarStore
         del self.duplicateGlyphsPerFont
         del self.fonts
 
@@ -227,6 +238,8 @@ class Merger(object):
         return returnTable
 
     def _preMerge(self, font):
+        if "GDEF" not in self.options.drop_tables:
+            self._layoutVarStore = mergeLayoutVarStore(font, self._layoutVarStore)
         layoutPreMerge(font)
 
     def _postMerge(self, font):

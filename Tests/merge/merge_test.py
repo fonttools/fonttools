@@ -1063,6 +1063,122 @@ def test_merge_mark_filtering_set_drop_gdef():
     )
 
 
+def _variable_font(cp, delta):
+    from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+    font = ttLib.TTFont(_make_fontfile_with_glyphs(cp, 2))
+    fb = FontBuilder(font=font)
+    fb.setupFvar([("wght", 400, 400, 700, "Weight")], [])
+    glyph = font.getGlyphOrder()[1]
+    variation = TupleVariation(
+        {"wght": (0, 1, 1)}, [(0, 0), (delta, 0), (0, 0), (0, -delta)]
+    )
+    fb.setupGvar({glyph: [variation]})
+    return font
+
+
+@pytest.mark.parametrize("upper", [False, True])
+def test_merge_variable_layout(upper):
+    from fontTools.varLib.varStore import VarStoreInstancer
+
+    fonts = [_variable_font(0xE100, 10), _variable_font(0xE200, 30)]
+    for font, delta in zip(fonts, [10, 30]):
+        glyph = font.getGlyphOrder()[1]
+        addOpenTypeFeaturesFromString(
+            font,
+            f"feature kern {{ pos {glyph} (wght=400:0 wght=700:{delta}); }} kern;",
+        )
+    if upper:
+        upper_tables(fonts[-1])
+    merged = _merge_and_recompile(fonts)
+    axes = merged["fvar"].axes
+    assert merged["name"].getDebugName(axes[0].axisNameID) == "Weight"
+    gvar = merged["GVAR" if upper else "gvar"]
+    order = merged.getGlyphOrder()
+    assert [gvar.variations[g][0].coordinates[-3][0] for g in order[1::2]] == [10, 30]
+    store = merged["GDEF"].table.VarStore
+    instancer = VarStoreInstancer(store, axes, {"wght": 1.0})
+    gpos = merged["GPOS"].table
+    lookups = gpos.LookupList2 if upper else gpos.LookupList
+    deltas = []
+    for lookup in lookups.Lookup:
+        device = lookup.SubTable[0].Value.XAdvDevice
+        deltas.append(instancer[(device.StartSize << 16) | device.EndSize])
+    assert deltas == [10, 30]
+
+
+@pytest.mark.parametrize(
+    "tag, advance, side",
+    [("HVAR", "AdvWidthMap", "LsbMap"), ("VVAR", "AdvHeightMap", "VOrgMap")],
+)
+def test_merge_variable_metrics(tag, advance, side):
+    from fontTools.ttLib.tables import otTables as ot
+    from fontTools.varLib import builder
+    from fontTools.varLib.varStore import VarStoreInstancer
+
+    a = _variable_font(0xE100, 10)
+    b = _variable_font(0xE200, 20)
+    c = _variable_font(0xE300, 30)
+    static = _make_fontfile_with_glyphs(0xE400, 2)
+    for font, rows in [(a, [[0], [10]]), (b, [[20], [4]])]:
+        font[tag] = ttLib.newTable(tag)
+        table = font[tag].table = getattr(ot, tag)()
+        table.Version = 0x10000
+        table.VarStore = builder.buildVarStore(
+            builder.buildVarRegionList([{"wght": (0, 1, 1)}], ["wght"]),
+            [builder.buildVarData([0], rows)],
+        )
+    table = b[tag].table
+    # a uses implicit advance indices. b has explicit advance and side maps.
+    # c only has phantom deltas. The static input has no deltas.
+    setattr(
+        table,
+        advance,
+        builder.buildVarIdxMap([ot.NO_VARIATION_INDEX, 0], b.getGlyphOrder()),
+    )
+    setattr(
+        table,
+        side,
+        builder.buildVarIdxMap([ot.NO_VARIATION_INDEX, 1], b.getGlyphOrder()),
+    )
+    merged = _merge_and_recompile([a, static, b, c])
+    result = merged[tag].table
+    instancer = VarStoreInstancer(result.VarStore, merged["fvar"].axes, {"wght": 1})
+    advances = getattr(result, advance)
+    sides = getattr(result, side)
+    order = merged.getGlyphOrder()
+    assert [instancer[advances[g]] for g in order] == [0, 10, 0, 0, 0, 20, 0, 30]
+    assert [instancer[sides[g]] for g in order] == [0, 0, 0, 0, 0, 4, 0, 0]
+
+
+def test_merge_variable_names_and_avar():
+    a = _variable_font(0xE100, 10)
+    b = _variable_font(0xE200, 20)
+    for font in (a, b):
+        font["avar"] = ttLib.newTable("avar")
+        font["avar"].segments = {"wght": {-1: -1, 0: 0, 0.5: 0.25, 1: 1}}
+    FontBuilder(font=a).setupStat([dict(tag="wght", name="Weight")])
+    merged = _merge_and_recompile([a, b])
+    assert merged["avar"].segments == a["avar"].segments
+    axis = merged["STAT"].table.DesignAxisRecord.Axis[0]
+    assert merged["name"].getDebugName(axis.AxisNameID) == "Weight"
+
+
+def test_merge_incompatible_variations():
+    a = _variable_font(0xE100, 10)
+    b = _variable_font(0xE200, 20)
+    b["fvar"].axes[0].maxValue = 900
+    with pytest.raises(ValueError, match="fvar axes"):
+        Merger().merge([a, b])
+    b["fvar"].axes[0].maxValue = 700
+    b["avar"] = ttLib.newTable("avar")
+    b["avar"].segments = {"wght": {-1: -1, 0: 0, 0.5: 0.25, 1: 1}}
+    with pytest.raises(ValueError, match="avar mappings"):
+        Merger().merge([a, b])
+    with pytest.raises(ValueError, match="variable font first"):
+        Merger().merge([_make_fontfile_with_glyphs(0xE300, 2), a])
+
+
 if __name__ == "__main__":
     import sys
 
