@@ -304,7 +304,9 @@ def merge(self, m, tables):
                             table.table.LookupList2 = lookupList
                         else:
                             table.table.LookupList = lookupList
-                    lookupList.Lookup.append(synthLookup)
+                    # Lookups run in LookupList order. Select this font's copy
+                    # of the glyph before its own locl substitutions run.
+                    lookupList.Lookup.insert(0, synthLookup)
                     lookupList.LookupCount += 1
 
                 if feature.Feature.LookupListIndex[:1] != [synthLookup]:
