@@ -86,16 +86,19 @@ def mergeScripts(lst):
 
     if len(lst) == 1:
         return lst[0]
-    langSyses = {}
-    for sr in lst:
-        for lsr in sr.LangSysRecord:
-            if lsr.LangSysTag not in langSyses:
-                langSyses[lsr.LangSysTag] = []
-            langSyses[lsr.LangSysTag].append(lsr.LangSys)
+    # Resolve language fallback in each input before merging. An explicit
+    # language in one font must not hide the other fonts' default lookups.
+    languages = [
+        {rec.LangSysTag: rec.LangSys for rec in script.LangSysRecord} for script in lst
+    ]
     lsrecords = []
-    for tag, langSys_list in sorted(langSyses.items()):
+    for tag in sorted(set().union(*languages)):
+        systems = [
+            mapping.get(tag, script.DefaultLangSys)
+            for script, mapping in zip(lst, languages)
+        ]
         lsr = otTables.LangSysRecord()
-        lsr.LangSys = mergeLangSyses(langSys_list)
+        lsr.LangSys = mergeLangSyses([s for s in systems if s is not None])
         lsr.LangSysTag = tag
         lsrecords.append(lsr)
 
@@ -306,7 +309,9 @@ def merge(self, m, tables):
                             table.table.LookupList2 = lookupList
                         else:
                             table.table.LookupList = lookupList
-                    lookupList.Lookup.append(synthLookup)
+                    # Lookups run in LookupList order. Select this font's copy
+                    # of the glyph before its own locl substitutions run.
+                    lookupList.Lookup.insert(0, synthLookup)
                     lookupList.LookupCount += 1
 
                 if feature.Feature.LookupListIndex[:1] != [synthLookup]:
