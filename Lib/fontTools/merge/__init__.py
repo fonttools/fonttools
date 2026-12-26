@@ -258,6 +258,35 @@ class Merger(object):
         if "GDEF" not in self.options.drop_tables:
             self._layoutVarStore = mergeLayoutVarStore(font, self._layoutVarStore)
         layoutPreMerge(font)
+        self._preserveGlyphPositions(font)
+
+    def _preserveGlyphPositions(self, font):
+        # Glyphs are positioned by their side bearings relative to the bounding box
+        # in the glyph header. Bounding boxes are recalculated when the merged font
+        # is saved, so if the original ones were not tight, adjust the side bearings
+        # by the same amount. Otherwise the outlines would shift.
+        glyf = font.get("GLYF") or font.get("glyf")
+        if glyf is None:
+            return
+        hmtx = font.get("HMTX") or font.get("hmtx")
+        vmtx = font.get("VMTX") or font.get("vmtx")
+        # Recalculating a composite also recalculates its components, so collect all
+        # the original bounds first.
+        bounds = {
+            glyphName: (glyf[glyphName].xMin, glyf[glyphName].yMax)
+            for glyphName in font.getGlyphOrder()
+            if glyf[glyphName].numberOfContours != 0
+        }
+        boundsDone = set()
+        for glyphName, (xMin, yMax) in bounds.items():
+            glyph = glyf[glyphName]
+            glyph.recalcBounds(glyf, boundsDone=boundsDone)
+            if hmtx is not None and glyph.xMin != xMin:
+                advance, lsb = hmtx[glyphName]
+                hmtx[glyphName] = (advance, lsb + glyph.xMin - xMin)
+            if vmtx is not None and glyph.yMax != yMax:
+                advance, tsb = vmtx[glyphName]
+                vmtx[glyphName] = (advance, tsb + yMax - glyph.yMax)
 
     def _postMerge(self, font):
         layoutPostMerge(font)
