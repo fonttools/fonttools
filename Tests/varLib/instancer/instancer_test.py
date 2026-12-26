@@ -128,6 +128,28 @@ class InstantiateCFF2Test(object):
         program = varfont["CFF2"].cff.topDictIndex[0].CharStrings.values()[1].program
         assert program == expected
 
+    def test_repeated_charstring_deltas(self, monkeypatch):
+        varfont = ttLib.TTFont()
+        varfont.importXML(os.path.join(TESTDATA, "CFF2Instancer-VF-1.ttx"))
+        cs = varfont["CFF2"].cff.topDictIndex[0].CharStrings["hyphen"]
+        cs.decompile()
+        # The line inherits both deltas from the move in absolute coordinates.
+        cs.program = [10, 20, 5, 5, 2, "blend", "rmoveto", 30, 1, "rlineto"]
+
+        instantiate = instancer.instantiateItemVariationStore
+        counts = []
+
+        def record(store, *args, **kwargs):
+            counts.append(store.VarData[0].ItemCount)
+            return instantiate(store, *args, **kwargs)
+
+        monkeypatch.setattr(instancer, "instantiateItemVariationStore", record)
+        limits = instancer.NormalizedAxisLimits({"wght": 0.5})
+        instancer.instantiateCFF2(varfont, limits, specialize=False)
+
+        assert cs.program == [13, 23, "rmoveto", 30, 1, "rlineto"]
+        assert counts == [1]
+
     def test_no_varstore(self, varfont):
         varfont = ttLib.TTFont()
         varfont.importXML(os.path.join(TESTDATA, "CFF2Instancer-VF-1.ttx"))
