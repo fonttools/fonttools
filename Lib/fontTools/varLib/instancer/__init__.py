@@ -107,7 +107,7 @@ from fontTools.misc.fixedTools import (
 from fontTools.varLib.models import normalizeValue, piecewiseLinearMap, VariationModel
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
-from fontTools.ttLib.tables import _g_l_y_f
+from fontTools.ttLib.tables import _g_l_y_f, otTables
 from fontTools import varLib
 
 # we import the `subset` module because we use the `prune_lookups` method on the GSUB
@@ -2803,6 +2803,7 @@ def instantiateVariableFont(
     *,
     downgradeCFF2=False,
     static=False,
+    useAvar2=False,
 ):
     """Instantiate variable font, either fully or partially.
 
@@ -2848,6 +2849,10 @@ def instantiateVariableFont(
             overlaps but CFF2 does.
         static (bool): if True, generate a full instance (static font) instead of a partial
             instance (variable font).
+        useAvar2 (bool): use avar version 2 for partial instancing even when
+            the font has no avar table or uses version 1. This avoids rounding
+            variation deltas when restricting axis ranges. The result requires
+            a renderer that supports avar version 2.
     """
     # 'overlap' used to be bool and is now enum; for backward compat keep accepting bool
     overlap = OverlapMode(int(overlap))
@@ -2909,19 +2914,26 @@ def instantiateVariableFont(
         log.info("Updating name table")
         names.updateNameTable(varfont, axisLimits)
 
-    # Detect avar2 partial instancing: avar version 2, and not all fvar axes
-    # are pinned. In this mode, variation tables (gvar, HVAR, etc.) are kept
-    # in the old final-coordinate space, and the avar v2 offset compensation
-    # ensures the correct old-space final coordinates are produced. A version
-    # 2 font is never downgraded to v1 — even with a NULL/empty VarStore, the
-    # avar2 path applies (offset compensation creates rows on demand).
-    _isAvar2PartialInstancing = (
-        "avar" in varfont
-        and getattr(varfont["avar"], "majorVersion", 1) >= 2
-        and not set(axisLimits.pinnedLocation()).issuperset(
-            a.axisTag for a in varfont["fvar"].axes
-        )
+    isPartial = not set(axisLimits.pinnedLocation()).issuperset(
+        a.axisTag for a in varfont["fvar"].axes
     )
+    avar = varfont.get("avar")
+    if useAvar2 and axisLimits and isPartial and getattr(avar, "majorVersion", 1) < 2:
+        # Keep the v1 segment maps. The usual avar2 offset compensation
+        # creates delta rows on demand, starting from an empty store.
+        if avar is None:
+            avar = varfont["avar"] = newTable("avar")
+            avar.segments = {
+                a.axisTag: {-1.0: -1.0, 0.0: 0.0, 1.0: 1.0}
+                for a in varfont["fvar"].axes
+            }
+        avar.majorVersion = 2
+        avar.table = otTables.avar()
+        avar.table.VarIdxMap = avar.table.VarStore = None
+
+    # An avar2 font always takes this path for partial instancing, even
+    # with a NULL VarStore. Keep variation data in the old coordinate space.
+    _isAvar2PartialInstancing = isPartial and getattr(avar, "majorVersion", 1) >= 2
 
     if _isAvar2PartialInstancing:
         log.info(
@@ -3164,6 +3176,11 @@ def parseArgs(args):
         help="Make a static font: pin unspecified axes to their default location.",
     )
     parser.add_argument(
+        "--use-avar2",
+        action="store_true",
+        help="Use avar version 2 for partial instancing to avoid rounding variation deltas.",
+    )
+    parser.add_argument(
         "--no-optimize",
         dest="optimize",
         action="store_false",
@@ -3276,6 +3293,7 @@ def main(args=None):
         updateFontNames=options.update_name_table,
         downgradeCFF2=options.downgrade_cff2,
         static=options.static,
+        useAvar2=options.use_avar2,
     )
 
     suffix = "-instance" if isFullInstance else "-partial"
