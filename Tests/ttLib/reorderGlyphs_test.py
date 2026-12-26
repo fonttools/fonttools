@@ -426,3 +426,102 @@ def test_reorder_glyphs_svg(compressed):
         (shared, 2, 2, compressed),
         (shared, 4, 4, compressed),
     ]
+
+
+def _make_svg_font(num_glyphs, docs):
+    fb = FontBuilder(1000)
+    fb.setupGlyphOrder([".notdef"] + [f"g{i}" for i in range(1, num_glyphs)])
+    fb.setupPost()
+    fb.font["SVG "] = newTable("SVG ")
+    fb.font["SVG "].docList = docs
+    return fb.font
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_reorder_glyphs_svg_shared_documents(compressed, monkeypatch):
+    etree = pytest.importorskip("lxml.etree")
+    docs = [
+        SVGDocument(
+            '<svg xmlns="http://www.w3.org/2000/svg">%s</svg>'
+            % "".join(f'<path id="glyph{i}"/>' for i in range(start, start + 50)),
+            start,
+            start + 49,
+            compressed,
+        )
+        for start in (1, 51)
+    ]
+    font = _make_svg_font(101, docs)
+    order = list(font.getGlyphOrder())
+    interleaved = order[:1] + [
+        g for i in range(1, 51) for g in (order[i], order[i + 50])
+    ]
+
+    reorderGlyphs(font, interleaved)
+    output = BytesIO()
+    font.save(output)
+    font = TTFont(output)
+    shared = font["SVG "].docList
+    assert len(shared) == 100
+    assert len({id(doc.data) for doc in shared}) == 2
+
+    parsed = []
+    fromstring = etree.fromstring
+    monkeypatch.setattr(
+        etree, "fromstring", lambda *a, **kw: parsed.append(1) or fromstring(*a, **kw)
+    )
+    reorderGlyphs(font, order)
+    assert len(parsed) == 2
+    assert font["SVG "].docList == docs
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        pytest.param(
+            '<linearGradient id="glyph2"/><path id="glyph1" fill="url(#glyph2)"/>',
+            '<linearGradient id="glyph1"/><path id="glyph2" fill="url(#glyph1)"/>',
+            id="attribute",
+        ),
+        pytest.param(
+            """<g id="glyph2"/><use id="glyph1" href="#glyph2" style="fill:url('#glyph2')"/>""",
+            """<g id="glyph1"/><use id="glyph2" href="#glyph1" style="fill:url('#glyph1')"/>""",
+            id="href-and-style",
+        ),
+        pytest.param(
+            "<style>#glyph1.a, #glyph10 {fill: url( '#glyph2' )}</style>"
+            '<g id="glyph2"/><path id="glyph1"/>',
+            "<style>#glyph2.a, #glyph10 {fill: url( '#glyph1' )}</style>"
+            '<g id="glyph1"/><path id="glyph2"/>',
+            id="style-sheet",
+        ),
+        pytest.param(
+            '<path id="glyph01"/><use id="glyph1" href="#glyph01"/>',
+            '<path id="glyph01"/><use id="glyph2" href="#glyph01"/>',
+            id="leading-zero",
+        ),
+    ],
+)
+def test_reorder_glyphs_svg_references(before, after):
+    pytest.importorskip("lxml")
+    svg = '<svg xmlns="http://www.w3.org/2000/svg">%s</svg>'
+    font = _make_svg_font(3, [SVGDocument(svg % before, 1, 1)])
+
+    reorderGlyphs(font, [".notdef", "g2", "g1"])
+
+    assert font["SVG "].docList == [SVGDocument(svg % after, 2, 2)]
+
+
+def test_reorder_glyphs_svg_entity():
+    etree = pytest.importorskip("lxml.etree")
+    svg = (
+        '<!DOCTYPE svg [<!ENTITY label "A">]>'
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<title>&label;</title><path id="glyph1"/></svg>'
+    )
+    font = _make_svg_font(3, [SVGDocument(svg, 1, 1)])
+
+    reorderGlyphs(font, [".notdef", "g2", "g1"])
+
+    root = etree.fromstring(font["SVG "].docList[0].data)
+    assert root[0].text == "A"
+    assert root[1].get("id") == "glyph2"

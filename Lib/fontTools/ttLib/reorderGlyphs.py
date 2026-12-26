@@ -289,7 +289,7 @@ def _reorder_svg(
         etree,
         ranges,
         remap_glyph_ids,
-        update_glyph_href_links,
+        update_glyph_references,
     )
 
     if etree is None:
@@ -297,23 +297,27 @@ def _reorder_svg(
 
     new_ids = {g: i for i, g in enumerate(new_glyph_order)}
     glyph_index_map = {i: new_ids[g] for i, g in enumerate(old_glyph_order)}
-    docs = []
+    # Records may share a document, remap it only once.
+    gids_by_doc = {}
     for doc in font["SVG "].docList:
         if isinstance(doc, (list, tuple)):
             doc = SVGDocument(*doc)
+        gids_by_doc.setdefault((doc.data, doc.compressed), []).extend(
+            glyph_index_map[i] for i in range(doc.startGlyphID, doc.endGlyphID + 1)
+        )
+    docs = []
+    for (data, compressed), gids in gids_by_doc.items():
         svg = etree.fromstring(
-            tobytes(doc.data, encoding="utf_8"),
+            tobytes(data, encoding="utf_8"),
             parser=etree.XMLParser(huge_tree=True, resolve_entities=False),
         )
-        data = doc.data
         id_map = remap_glyph_ids(svg, glyph_index_map)
         if id_map:
-            update_glyph_href_links(svg, id_map)
-            data = etree.tostring(svg).decode("utf-8")
-        gids = (glyph_index_map[i] for i in range(doc.startGlyphID, doc.endGlyphID + 1))
-        # Records may share one document if its glyphs are no longer contiguous.
+            update_glyph_references(svg, id_map)
+            # The whole tree, to keep the entity declarations.
+            data = etree.tostring(svg.getroottree()).decode("utf-8")
         docs.extend(
-            SVGDocument(data, start, end, doc.compressed) for start, end in ranges(gids)
+            SVGDocument(data, start, end, compressed) for start, end in ranges(gids)
         )
     # The document records must be sorted by glyph ID.
     font["SVG "].docList = sorted(docs, key=lambda doc: doc.startGlyphID)

@@ -87,20 +87,24 @@ class table_S_V_G_(DefaultTable.DefaultTable):
                 )
                 entries.append(docIndexEntry)
 
+            # Records that share a document also share the decoded string.
+            decoded = {}
             for entry in entries:
                 start = entry.svgDocOffset + subTableStart
                 end = start + entry.svgDocLength
-                doc = data[start:end]
-                compressed = False
-                if doc.startswith(b"\x1f\x8b"):
-                    import gzip
+                if (start, end) not in decoded:
+                    doc = data[start:end]
+                    compressed = False
+                    if doc.startswith(b"\x1f\x8b"):
+                        import gzip
 
-                    bytesIO = BytesIO(doc)
-                    with gzip.GzipFile(None, "r", fileobj=bytesIO) as gunzipper:
-                        doc = gunzipper.read()
-                    del bytesIO
-                    compressed = True
-                doc = tostr(doc, "utf_8")
+                        bytesIO = BytesIO(doc)
+                        with gzip.GzipFile(None, "r", fileobj=bytesIO) as gunzipper:
+                            doc = gunzipper.read()
+                        del bytesIO
+                        compressed = True
+                    decoded[start, end] = tostr(doc, "utf_8"), compressed
+                doc, compressed = decoded[start, end]
                 self.docList.append(
                     SVGDocument(doc, entry.startGlyphID, entry.endGlyphID, compressed)
                 )
@@ -118,26 +122,29 @@ class table_S_V_G_(DefaultTable.DefaultTable):
         entryList.append(datum)
         curOffset = len(datum) + doc_index_entry_format_0Size * numEntries
         seenDocs = {}
+        encodedDocs = {}  # records may share a document, encode it only once
         allCompressed = getattr(self, "compressed", False)
         for i, doc in enumerate(self.docList):
             if isinstance(doc, (list, tuple)):
                 doc = SVGDocument(*doc)
                 self.docList[i] = doc
-            docBytes = tobytes(doc.data, encoding="utf_8")
-            if (allCompressed or doc.compressed) and not docBytes.startswith(
-                b"\x1f\x8b"
-            ):
-                import gzip
+            compressed = allCompressed or doc.compressed
+            docBytes = encodedDocs.get((doc.data, compressed))
+            if docBytes is None:
+                docBytes = tobytes(doc.data, encoding="utf_8")
+                if compressed and not docBytes.startswith(b"\x1f\x8b"):
+                    import gzip
 
-                bytesIO = BytesIO()
-                # mtime=0 strips the useless timestamp and makes gzip output reproducible;
-                # equivalent to `gzip -n`
-                with gzip.GzipFile(None, "w", fileobj=bytesIO, mtime=0) as gzipper:
-                    gzipper.write(docBytes)
-                gzipped = bytesIO.getvalue()
-                if len(gzipped) < len(docBytes):
-                    docBytes = gzipped
-                del gzipped, bytesIO
+                    bytesIO = BytesIO()
+                    # mtime=0 strips the useless timestamp and makes gzip output reproducible;
+                    # equivalent to `gzip -n`
+                    with gzip.GzipFile(None, "w", fileobj=bytesIO, mtime=0) as gzipper:
+                        gzipper.write(docBytes)
+                    gzipped = bytesIO.getvalue()
+                    if len(gzipped) < len(docBytes):
+                        docBytes = gzipped
+                    del gzipped, bytesIO
+                encodedDocs[doc.data, compressed] = docBytes
             docLength = len(docBytes)
             if docBytes in seenDocs:
                 docOffset = seenDocs[docBytes]
