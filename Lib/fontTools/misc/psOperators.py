@@ -318,7 +318,7 @@ class PSOperators(object):
         for i in range(len(self.dictstack) - 1, -1, -1):
             if name in self.dictstack[i]:
                 self.dictstack[i][name] = value
-                break
+                return
         self.dictstack[-1][name] = value
 
     def ps_where(self):

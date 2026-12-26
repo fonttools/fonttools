@@ -1,6 +1,6 @@
 import time
 
-from fontTools.misc.psLib import PSTokenizer, suckfont
+from fontTools.misc.psLib import PSInterpreter, PSTokenizer, suckfont
 import pytest
 
 
@@ -56,6 +56,12 @@ class PSStringTokenTest:
         with pytest.raises(Exception):
             tokenize(buf)
         assert time.time() - start < 2.0
+
+
+def test_store_updates_existing_binding():
+    ps = PSInterpreter()
+    ps.interpret(b"/x 1 def 1 dict begin /x 2 store currentdict /x known end x")
+    assert [obj.value for obj in ps.stack] == [False, 2]
 
 
 class SuckfontTest:
