@@ -238,6 +238,8 @@ These options control how additional glyphs are added to the subset.
         * Drop all features.
     --layout-features='*'
         * Keep all features.
+    --layout-features='*' --layout-features-=liga
+        * Keep all features except 'liga'.
     --layout-features+=aalt --layout-features-=vrt2
         * Keep default set of features plus 'aalt', but drop 'vrt2'.
 
@@ -2303,6 +2305,10 @@ def prune_pre_subset(self, font, options):
         self.subset_script_tags(options.layout_scripts)
     if "*" not in options.layout_features:
         self.subset_feature_tags(options.layout_features)
+    elif getattr(options.layout_features, "excluded", None) and self.table.FeatureList:
+        # GSUB and GPOS can have different sets of features.
+        tags = {f.FeatureTag for f in self.table.FeatureList.FeatureRecord}
+        self.subset_feature_tags(tags - options.layout_features.excluded)
     # Neuter unreferenced lookups
     self.prune_lookups(remap=False)
     return True
@@ -3581,6 +3587,20 @@ def prune_post_subset(self, font, options):
 # TODO(behdad) Drop old-spec Indic scripts
 
 
+class _LayoutFeatures(list):
+    """Keep exclusions with the wildcard until the font's features are known."""
+
+    def __init__(self, tags):
+        super().__init__(tags)
+        self.excluded = set()
+
+    def __repr__(self):
+        result = super().__repr__()
+        if self.excluded:
+            result += " except %s" % sorted(self.excluded)
+        return result
+
+
 class Options(object):
     class OptionError(Exception):
         pass
@@ -3793,17 +3813,29 @@ class Options(object):
                 vv = v.replace(",", " ").split()
                 if vv == [""]:
                     vv = []
-                vv = [int(x, 0) if len(x) and x[0] in "0123456789" else x for x in vv]
+                if k != "layout_features":
+                    vv = [
+                        int(x, 0) if len(x) and x[0] in "0123456789" else x for x in vv
+                    ]
+                elif "*" in vv:
+                    # Replacing or removing the wildcard resets its exclusions.
+                    ov = [tag for tag in ov if tag != "*"]
                 if op == "=":
                     v = vv
                 elif op == "+=":
                     v = ov
                     v.extend(vv)
+                    if isinstance(v, _LayoutFeatures):
+                        v.excluded.difference_update(vv)
                 elif op == "-=":
                     v = ov
                     for x in vv:
                         if x in v:
                             v.remove(x)
+                    if k == "layout_features" and "*" in v:
+                        if not isinstance(v, _LayoutFeatures):
+                            v = _LayoutFeatures(v)
+                        v.excluded.update(vv)
                 else:
                     assert False
 
