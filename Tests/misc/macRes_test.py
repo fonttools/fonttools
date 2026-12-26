@@ -1,8 +1,10 @@
 from io import BytesIO
+import struct
 import sys
 import os
 import tempfile
 import unittest
+from unittest import mock
 from fontTools.misc.textTools import deHexStr
 from fontTools.misc.macRes import ResourceReader
 
@@ -87,6 +89,96 @@ class ResourceReaderTest(unittest.TestCase):
         self.assertEqual(res.data, data)
         self.assertEqual(res.id, id)
         self.assertEqual(res.name, name)
+
+    @staticmethod
+    def _make_empty_resource_fork():
+        # Apple Resource Fork spec stores (numTypes - 1) = 0xFFFF for an empty fork.
+        data_offset = 0x100
+        map_offset = 0x100
+        # Resource map: 22 reserved bytes + 2 attr + 2 typeListOffset (28) + 2 nameListOffset (30) + 2 numTypes (0xFFFF)
+        res_map = (
+            b"\x00" * 22 + struct.pack(">HHH", 0, 28, 30) + struct.pack(">H", 0xFFFF)
+        )
+        header = struct.pack(">LLLL", data_offset, map_offset, 0, len(res_map))
+        return header + b"\x00" * (data_offset - len(header)) + res_map
+
+    def test_empty_resource_fork(self):
+        fork = self._make_empty_resource_fork()
+        reader = ResourceReader(BytesIO(fork))
+        self.assertEqual(len(reader), 0)
+        self.assertEqual(reader.types, [])
+
+    def test_empty_named_fork_falls_back_to_data_fork(self):
+        empty_fork = self._make_empty_resource_fork()
+        with (
+            mock.patch.object(
+                ResourceReader,
+                "openResourceFork",
+                return_value=BytesIO(empty_fork),
+            ),
+            mock.patch.object(
+                ResourceReader,
+                "openDataFork",
+                return_value=BytesIO(TEST_RSRC_FORK),
+            ),
+        ):
+            reader = ResourceReader("dummy.dfont")
+        resources = [res for typ in reader.keys() for res in reader[typ]]
+        self.assertExpected(resources)
+
+    def test_empty_named_fork_without_data_fork_resources(self):
+        empty_fork = self._make_empty_resource_fork()
+        with (
+            mock.patch.object(
+                ResourceReader,
+                "openResourceFork",
+                return_value=BytesIO(empty_fork),
+            ),
+            mock.patch.object(
+                ResourceReader,
+                "openDataFork",
+                return_value=BytesIO(b""),
+            ),
+        ):
+            reader = ResourceReader("dummy.rsrc")
+        self.assertEqual(len(reader), 0)
+        self.assertEqual(reader.types, [])
+
+    def test_unsigned_name_offset_and_unnamed_resource(self):
+        # Build a resource fork with two resources: one unnamed (nameOffset = 0xFFFF)
+        # and one whose name lies at unsigned offset 0x8000 (>= 32768) in the name list.
+        data_offset = 0x100
+        res_data = struct.pack(">L", 2) + b"Hi"
+        map_offset = data_offset + len(res_data)
+
+        type_list_offset = 28
+        # Type list: 2 bytes numTypes (0 => 1 type) + 8 bytes ResourceTypeItem
+        # Ref list starts at type_list_offset + 10 (refListOffset = 10), 2 * 12 = 24 bytes
+        name_list_offset = type_list_offset + 10 + 24
+
+        type_list = struct.pack(">H", 0) + b"TEST" + struct.pack(">HH", 1, 10)
+        ref_unnamed = struct.pack(">hHB3sL", 128, 0xFFFF, 0, b"\x00\x00\x00", 0)
+        ref_high_name = struct.pack(">hHB3sL", 129, 0x8000, 0, b"\x00\x00\x00", 0)
+        name_list = b"\x00" * 0x8000 + b"\x04high"
+
+        res_map = (
+            b"\x00" * 22
+            + struct.pack(">HHH", 0, type_list_offset, name_list_offset)
+            + type_list
+            + ref_unnamed
+            + ref_high_name
+            + name_list
+        )
+        header = struct.pack(
+            ">LLLL", data_offset, map_offset, len(res_data), len(res_map)
+        )
+        fork = header + b"\x00" * (data_offset - len(header)) + res_data + res_map
+
+        reader = ResourceReader(BytesIO(fork))
+        resources = reader["TEST"]
+        self.assertEqual(len(resources), 2)
+        self.assertRezEqual(resources[0], "TEST", b"Hi", 128, None)
+        self.assertRezEqual(resources[1], "TEST", b"Hi", 129, "high")
 
 
 if __name__ == "__main__":
