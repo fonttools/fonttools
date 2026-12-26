@@ -31,7 +31,15 @@ characters of that script to the merged cmap supplies its metrics. Ties go
 to the earlier input. Common and inherited characters do not vote. The first
 font with a ``MATH`` table supplies the ``math`` script. The merger takes the
 typographic metrics from ``OS/2`` when ``USE_TYPO_METRICS`` is set, and otherwise
-uses ``hhea`` or ``HHEA``. MinMax has no field for a line gap.
+uses ``hhea`` or ``HHEA``.
+
+MinMax has no field for a line gap. By default, the merger copies the
+ascender and descender unchanged. To preserve the full distance between
+baselines, use ``--add-line-gap-to-descent`` or
+``Options(add_line_gap_to_descent=True)``. This subtracts the source line
+gap from the signed descender in generated records. For example, a descender
+of −200 and a gap of 50 give a minimum of −250. Applications that use these
+extents for carets will include the gap in the caret height.
 
 Existing baseline positions and explicit MinMax records take precedence.
 When multiple inputs provide baseline positions on the same axis, they must

@@ -470,6 +470,40 @@ def test_script_metrics(extended):
     assert "BASE" not in _merge_and_recompile(fonts, Options(drop_tables=["BASE"]))
 
 
+@pytest.mark.parametrize("extended", [False, True])
+def test_script_metrics_line_gap(extended):
+    latin = _script_font(0x41, 1, 800, -200)
+    latin["hhea"].lineGap = 50
+    if extended:
+        upper_tables(latin)
+    arabic = _script_font(0x621, 1, 1200, -500)
+    arabic["hhea"].lineGap = 90
+    os2 = arabic["OS/2"]
+    os2.version = 4
+    os2.fsSelection |= 1 << 7
+    os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = 1100, -450, 30
+    fonts = [latin, arabic]
+    scripts = _base_scripts(_merge_and_recompile(fonts))
+    assert _extents(scripts["latn"]) == (800, -200)
+    assert _extents(scripts["arab"]) == (1100, -450)
+
+    options = Options()
+    options.parse_opts(["--add-line-gap-to-descent"])
+    merged = _merge_and_recompile(fonts, options)
+    scripts = _base_scripts(merged)
+    assert _extents(scripts["latn"]) == (800, -250)
+    assert _extents(scripts["arab"]) == (1100, -480)
+    hhea = merged["HHEA" if extended else "hhea"]
+    assert (hhea.ascent, hhea.descent, hhea.lineGap) == (800, -200, 50)
+
+
+def test_script_metrics_line_gap_out_of_range():
+    latin = _script_font(0x41, 1, 800, -32768)
+    latin["hhea"].lineGap = 1
+    with pytest.raises(ValueError, match="BASE coordinate range"):
+        _merge_and_recompile([latin], Options(add_line_gap_to_descent=True))
+
+
 def test_script_metrics_uses_surviving_mappings():
     # The third font covers all five letters but only contributes E.
     fonts = [
@@ -505,7 +539,8 @@ def test_script_metrics_preserve_baselines_and_explicit_extents():
     existing = _merge_and_recompile([latin, han], Options(script_metrics=False))
     assert set(_base_scripts(existing)) == {"DFLT", "hani"}
     assert _extents(_base_scripts(existing)["hani"]) == (1000, -300)
-    merged = _merge_and_recompile([latin, han])
+    han["hhea"].lineGap = 75
+    merged = _merge_and_recompile([latin, han], Options(add_line_gap_to_descent=True))
     assert (
         merged["BASE"].table.VertAxis
         == ttLib.TTFont(_compile(han))["BASE"].table.VertAxis

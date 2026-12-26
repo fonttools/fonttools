@@ -89,15 +89,22 @@ def _coord(value):
     return coord
 
 
-def _minMax(font):
+def _minMax(font, addLineGapToDescent):
     os2 = font.get("OS/2")
     if os2 and os2.fsSelection & (1 << 7):  # USE_TYPO_METRICS
-        ascent, descent = os2.sTypoAscender, os2.sTypoDescender
+        ascent, descent, gap = os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap
     else:
         hhea = font.get("HHEA") or font.get("hhea")
         if not hhea:
             return None
-        ascent, descent = hhea.ascent, hhea.descent
+        ascent, descent, gap = hhea.ascent, hhea.descent, hhea.lineGap
+    if addLineGapToDescent:
+        # MinMax has no separate line gap. Its minimum is a signed coordinate.
+        descent -= gap
+        if not -32768 <= descent <= 32767:
+            raise ValueError(
+                "Descender including line gap exceeds BASE coordinate range"
+            )
     limits = ot.MinMax()
     limits.MinCoord = _coord(descent)
     limits.MaxCoord = _coord(ascent)
@@ -105,7 +112,9 @@ def _minMax(font):
     return limits
 
 
-def addScriptMetrics(font, sources, cmap, fontIndexForGlyph):
+def addScriptMetrics(
+    font, sources, cmap, fontIndexForGlyph, *, addLineGapToDescent=False
+):
     # Count only mappings retained in the merged cmap. Multiple Unicode
     # scripts can share a tag (kana), and one script can have several tags.
     coverage = defaultdict(Counter)
@@ -138,7 +147,7 @@ def addScriptMetrics(font, sources, cmap, fontIndexForGlyph):
             continue
         # Break coverage ties in input order, not code point order.
         primary = max(counts, key=lambda i: (counts[i], -i))
-        limits = _minMax(sources[primary])
+        limits = _minMax(sources[primary], addLineGapToDescent)
         if limits is None:
             continue
         if script is None:
