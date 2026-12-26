@@ -232,6 +232,9 @@ class Cu2QuMultiPen:
             if you know the UPEM of the font, we recommend setting this to a
             value equal, or close to UPEM / 1000.
         reverse_direction: flip the contours' direction but keep starting point.
+        all_quadratic: if True (default), generate only quadratic splines.
+            If False, convert a segment to a single quadratic only when it
+            fits in every master. Otherwise keep the cubic in all masters.
 
     This pen does not follow the normal SegmentPen protocol. Instead, its
     moveTo/lineTo/qCurveTo/curveTo methods take a list of tuples that are
@@ -242,7 +245,9 @@ class Cu2QuMultiPen:
     # TODO Simplify like 3e8ebcdce592fe8a59ca4c3a294cc9724351e1ce
     # Remove start_pts and _add_moveTO
 
-    def __init__(self, other_pens, max_err, reverse_direction=False):
+    def __init__(
+        self, other_pens, max_err, reverse_direction=False, all_quadratic=True
+    ):
         if reverse_direction:
             other_pens = [
                 ReverseContourPen(pen, outputImpliedClosingLine=True)
@@ -250,6 +255,7 @@ class Cu2QuMultiPen:
             ]
         self.pens = other_pens
         self.max_err = max_err
+        self.all_quadratic = all_quadratic
         self.start_pts = None
         self.current_pts = None
 
@@ -295,11 +301,16 @@ class Cu2QuMultiPen:
         curves = []
         for current_pt, points in zip(self.current_pts, pointsList):
             curves.append(current_pt + points)
-        quadratics = curves_to_quadratic(curves, [self.max_err] * len(curves))
-        pointsList = []
-        for quadratic in quadratics:
-            pointsList.append(quadratic[1:])
-        self.qCurveTo(pointsList)
+        result = curves_to_quadratic(
+            curves, [self.max_err] * len(curves), all_quadratic=self.all_quadratic
+        )
+        if not self.all_quadratic and len(result[0]) == 4:
+            self._add_moveTo()
+            for curve, pen in zip(result, self.pens):
+                pen.curveTo(*curve[1:])
+            self.current_pts = [(curve[-1],) for curve in result]
+        else:
+            self.qCurveTo([curve[1:] for curve in result])
 
     def curveTo(self, pointsList):
         self._check_contour_is_open()
