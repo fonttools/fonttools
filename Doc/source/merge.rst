@@ -17,6 +17,29 @@ subtable, the merger uses format 12 instead. All nominal mappings and separate
 Unicode variation mappings are retained. Such fonts require a reader that
 supports format 12. BMP maps that fit in format 4 keep their representation.
 
+Script-specific line metrics
+----------------------------
+
+Use ``fonttools merge --script-metrics`` or ``Merger(Options(script_metrics=True))``
+to fill missing horizontal ``BASE`` default MinMax records. Applications can
+then query the ascender and descender for a script. The first font still sets
+the line spacing for applications that use font-wide metrics.
+
+For each OpenType script tag, the input that contributes the most Unicode
+characters of that script to the merged cmap supplies its metrics. Ties go
+to the earlier input. Common and inherited characters do not vote. The first
+font with a ``MATH`` table supplies the ``math`` script. The merger takes the
+typographic metrics from ``OS/2`` when ``USE_TYPO_METRICS`` is set, and otherwise
+uses ``hhea`` or ``HHEA``. MinMax has no field for a line gap.
+
+Existing baseline positions and explicit MinMax records take precedence.
+When multiple inputs provide baseline positions on the same axis, they must
+use the same baseline tags. Earlier inputs win conflicts. Dropping ``BASE``
+also disables generation of script metrics.
+
+API
+---
+
 .. autoclass:: fontTools.merge.Merger
    :members:
    :undoc-members:

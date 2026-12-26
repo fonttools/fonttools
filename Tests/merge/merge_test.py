@@ -423,6 +423,153 @@ def test_merge_preserves_first_font_line_metrics(extended):
     assert (os2.usWinAscent, os2.usWinDescent) == (1250, 500)
 
 
+def _script_font(cp, count, ascent, descent):
+    font = ttLib.TTFont(_make_fontfile_with_glyphs(cp, count + 1))
+    font["hhea"].ascent, font["hhea"].descent = ascent, descent
+    return font
+
+
+def _base_scripts(merged):
+    records = merged["BASE"].table.HorizAxis.BaseScriptList.BaseScriptRecord
+    tags = [r.BaseScriptTag for r in records]
+    assert tags == sorted(set(tags))
+    return {r.BaseScriptTag: r.BaseScript for r in records}
+
+
+def _extents(script):
+    limits = script.DefaultMinMax
+    return limits.MaxCoord.Coordinate, limits.MinCoord.Coordinate
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_script_metrics(extended):
+    latin = _script_font(0x41, 1, 800, -200)
+    arabic = _script_font(0x621, 2, 1200, -500)
+    deva = _script_font(0x915, 1, 900, -400)
+    os2 = arabic["OS/2"]
+    os2.version = 4
+    os2.fsSelection |= 1 << 7
+    os2.sTypoAscender, os2.sTypoDescender = 1100, -450
+    if extended:
+        upper_tables(latin)
+    fonts = [latin, arabic, deva]
+    assert "BASE" not in _merge_and_recompile(fonts)
+    options = Options()
+    options.parse_opts(["--script-metrics"])
+    merged = _merge_and_recompile(fonts, options)
+    assert merged["HHEA" if extended else "hhea"].ascent == 800
+    assert merged["BASE"].table.HorizAxis.BaseTagList is None
+    scripts = _base_scripts(merged)
+    assert {k: _extents(s) for k, s in scripts.items()} == {
+        "arab": (1100, -450),
+        "dev2": (900, -400),
+        "deva": (900, -400),
+        "latn": (800, -200),
+    }
+    assert all(s.BaseValues is None for s in scripts.values())
+    options.drop_tables = ["BASE"]
+    assert "BASE" not in _merge_and_recompile(fonts, options)
+
+
+def test_script_metrics_uses_surviving_mappings():
+    # The third font covers all five letters but only contributes E.
+    fonts = [
+        _script_font(0x44, 1, 800, -200),
+        _script_font(0x41, 3, 900, -300),
+        _script_font(0x41, 5, 1000, -500),
+        _script_font(0x46, 3, 1100, -600),
+        _script_font(0x20, 1, 1200, -700),
+    ]
+    merged = _merge_and_recompile(fonts, Options(script_metrics=True))
+    scripts = _base_scripts(merged)
+    assert list(scripts) == ["latn"]
+    assert _extents(scripts["latn"]) == (900, -300)
+    assert "BASE" not in _merge_and_recompile(fonts[-1:], Options(script_metrics=True))
+
+
+def test_script_metrics_preserve_baselines_and_explicit_extents():
+    latin = _script_font(0x41, 1, 800, -200)
+    han = _script_font(0x4E00, 1, 1100, -350)
+    addOpenTypeFeaturesFromString(
+        han,
+        """
+        table BASE {
+            HorizAxis.BaseTagList ideo romn;
+            HorizAxis.BaseScriptList DFLT ideo -120 0, hani ideo -120 0;
+            HorizAxis.MinMax hani dflt -300, 1000;
+            HorizAxis.MinMax hani JAN -320, 1020;
+            VertAxis.BaseTagList ideo romn;
+            VertAxis.BaseScriptList hani ideo 0 120;
+        } BASE;
+    """,
+    )
+    merged = _merge_and_recompile([latin, han], Options(script_metrics=True))
+    assert (
+        merged["BASE"].table.VertAxis
+        == ttLib.TTFont(_compile(han))["BASE"].table.VertAxis
+    )
+    scripts = _base_scripts(merged)
+    assert scripts["DFLT"].DefaultMinMax is None
+    assert scripts["latn"].BaseValues == scripts["DFLT"].BaseValues
+    assert _extents(scripts["latn"]) == (800, -200)
+    assert _extents(scripts["hani"]) == (1000, -300)
+    assert scripts["hani"].BaseLangSysRecord[0].MinMax.MaxCoord.Coordinate == 1020
+
+
+def test_merge_base_axes():
+    fonts = [_script_font(0x41 + i, 1, 800, -200) for i in range(2)]
+    for font, lang in zip(fonts, ("SRB", "RUS")):
+        addOpenTypeFeaturesFromString(
+            font,
+            f"""
+            table BASE {{
+                HorizAxis.BaseTagList romn;
+                HorizAxis.BaseScriptList cyrl romn 0;
+                HorizAxis.MinMax cyrl {lang} -250, 900;
+            }} BASE;
+        """,
+        )
+    merged = _merge_and_recompile(fonts)
+    assert merged["BASE"].table.HorizAxis.BaseTagList.BaselineTag == ["romn"]
+    script = _base_scripts(merged)["cyrl"]
+    assert [r.BaseLangSysTag for r in script.BaseLangSysRecord] == ["RUS ", "SRB "]
+    fonts[1]["BASE"].table.HorizAxis.BaseTagList.BaselineTag = ["ideo"]
+    with pytest.raises(ValueError, match="different baseline tags"):
+        _merge_and_recompile(fonts)
+
+
+def test_merge_base_variations():
+    from fontTools.varLib import builder
+    from fontTools.varLib.varStore import VarStoreInstancer
+
+    fonts = [_variable_font(0x41, 10), _variable_font(0x4E00, 30)]
+    for font, tag, delta in zip(fonts, ("latn", "hani"), (10, 30)):
+        addOpenTypeFeaturesFromString(
+            font,
+            f"""
+            table BASE {{
+                HorizAxis.BaseTagList romn;
+                HorizAxis.BaseScriptList {tag} romn 0;
+            }} BASE;
+        """,
+        )
+        base = font["BASE"].table
+        base.Version = 0x00010001
+        base.VarStore = builder.buildVarStore(
+            builder.buildVarRegionList([{"wght": (0, 1, 1)}], ["wght"]),
+            [builder.buildVarData([0], [[delta]])],
+        )
+        coord = _base_scripts(font)[tag].BaseValues.BaseCoord[0]
+        coord.Format = 3
+        coord.DeviceTable = builder.buildVarDevTable(0)
+    merged = _merge_and_recompile(fonts, Options(script_metrics=True))
+    base = merged["BASE"].table
+    instancer = VarStoreInstancer(base.VarStore, merged["fvar"].axes, {"wght": 1.0})
+    for tag, delta in [("latn", 10), ("hani", 30)]:
+        device = _base_scripts(merged)[tag].BaseValues.BaseCoord[0].DeviceTable
+        assert instancer[(device.StartSize << 16) | device.EndSize] == delta
+
+
 @pytest.mark.parametrize(
     "table, shared, unique, rule",
     [

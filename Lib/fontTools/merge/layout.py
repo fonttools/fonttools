@@ -132,14 +132,6 @@ otTables.ScriptList.mergeMap = {
     "ScriptCount": lambda lst: None,  # TODO
     "ScriptRecord": mergeScriptRecords,
 }
-otTables.BaseScriptList.mergeMap = {
-    "BaseScriptCount": lambda lst: None,  # TODO
-    # TODO: Merge duplicate entries
-    "BaseScriptRecord": lambda lst: sorted(
-        sumLists(lst), key=lambda s: s.BaseScriptTag
-    ),
-}
-
 otTables.FeatureList.mergeMap = {
     "FeatureCount": sum,
     "FeatureRecord": lambda lst: sorted(sumLists(lst), key=lambda s: s.FeatureTag),
@@ -180,16 +172,6 @@ otTables.MarkGlyphSetsDef.mergeMap = {
     "Coverage": sumLists,
 }
 
-otTables.Axis.mergeMap = {
-    "*": mergeObjects,
-}
-
-# XXX Fix BASE table merging
-otTables.BaseTagList.mergeMap = {
-    "BaseTagCount": sum,
-    "BaselineTag": sumLists,
-}
-
 otTables.MathConstants.mergeMap = {
     "*": first,
 }
@@ -227,19 +209,15 @@ otTables.MathVariants.mergeMap = {
 }
 
 otTables.GDEF.mergeMap = otTables.GSUB.mergeMap = otTables.GPOS.mergeMap = (
-    otTables.BASE.mergeMap
-) = otTables.JSTF.mergeMap = otTables.MATH.mergeMap = {
+    otTables.JSTF.mergeMap
+) = otTables.MATH.mergeMap = {
     "*": mergeObjects,
     "Version": max,
 }
 
 ttLib.getTableClass("GDEF").mergeMap = ttLib.getTableClass("GSUB").mergeMap = (
     ttLib.getTableClass("GPOS").mergeMap
-) = ttLib.getTableClass("BASE").mergeMap = ttLib.getTableClass(
-    "JSTF"
-).mergeMap = ttLib.getTableClass(
-    "MATH"
-).mergeMap = {
+) = ttLib.getTableClass("JSTF").mergeMap = ttLib.getTableClass("MATH").mergeMap = {
     "tableTag": onlyExisting(equal),  # XXX clean me up
     "table": mergeObjects,
 }
