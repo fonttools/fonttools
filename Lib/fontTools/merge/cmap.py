@@ -142,7 +142,7 @@ def _flattenDmap(font):
 
 
 def computeMegaCmap(merger, cmapTables):
-    """Sets merger.cmap and merger.uvsDict."""
+    """Sets merger.cmap and merger.uvsDict. Return the source of each mapped glyph."""
 
     # For nominal Unicode mappings, only merge formats 4 and 12.
     # If there is a format 12 table for a font, ignore the format 4 table of it
@@ -213,6 +213,7 @@ def computeMegaCmap(merger, cmapTables):
                     )
 
     merger.uvsDict = computeMegaUvs(merger, chosenUvsTables)
+    return fontIndexForGlyph
 
 
 def cmapPostMerge(font):

@@ -10,6 +10,8 @@ class Options(object):
     def __init__(self, **kwargs):
         self.verbose = False
         self.timing = False
+        self.script_metrics = True
+        self.add_line_gap_to_descent = False
         self.drop_tables = []
         self.input_file = None
         self.output_file = "merged.ttf"

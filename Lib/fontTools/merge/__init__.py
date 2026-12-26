@@ -5,13 +5,16 @@
 """Merge multiple fonts into one.
 
 usage: fonttools merge [font1 ... fontN] [--input-file=filelist.txt] [--output-file=merged.ttf] [--import-file=tables.ttx]
-                                   [--drop-tables=tags] [--verbose] [--timing]
+                                   [--drop-tables=tags] [--no-script-metrics] [--add-line-gap-to-descent]
+                                   [--verbose] [--timing]
 
  font1 ... fontN              Files to merge.
  --input-file=<filename>      Read files to merge from a text file, each path new line. # Comment lines allowed.
  --output-file=<filename>     Specify output file name (default: merged.ttf).
  --import-file=<filename>     TTX file to import after merging. This can be used to set metadata.
  --drop-tables=<table tags>   Comma separated list of table tags to skip, case sensitive.
+ --no-script-metrics          Skip generating per-script horizontal extents in BASE.
+ --add-line-gap-to-descent    Include the source line gap in generated BASE descents.
  --verbose                    Output progress information.
  --timing                     Output progress timing.
  -h, --help                   Show this help message and exit.
@@ -19,6 +22,7 @@ usage: fonttools merge [font1 ... fontN] [--input-file=filelist.txt] [--output-f
 
 from fontTools import ttLib
 import fontTools.merge.base
+from fontTools.merge.baselines import addScriptMetrics
 from fontTools.merge.cmap import (
     computeMegaGlyphOrder,
     computeMegaCmap,
@@ -98,7 +102,8 @@ class Merger(object):
       fonts must have a ``GSUB`` table.
 
     Attributes:
-            options: Currently unused.
+            options: Merge options. Set ``Options(script_metrics=False)`` to skip
+                generating per-script horizontal extents in the ``BASE`` table.
     """
 
     def __init__(self, options=None):
@@ -164,7 +169,7 @@ class Merger(object):
 
         cmaps = [font["cmap"] for font in fonts]
         self.duplicateGlyphsPerFont = [{} for _ in fonts]
-        computeMegaCmap(self, cmaps)
+        fontIndexForGlyph = computeMegaCmap(self, cmaps)
 
         mega = ttLib.TTFont(sfntVersion=sfntVersion)
         mega.setGlyphOrder(self.glyphOrder)
@@ -203,6 +208,14 @@ class Merger(object):
 
         if self._layoutVarStore is not None:
             mega["GDEF"].table.VarStore = self._layoutVarStore
+        if self.options.script_metrics and "BASE" not in self.options.drop_tables:
+            addScriptMetrics(
+                mega,
+                fonts,
+                self.cmap,
+                fontIndexForGlyph,
+                addLineGapToDescent=self.options.add_line_gap_to_descent,
+            )
         del self._layoutVarStore
         del self.duplicateGlyphsPerFont
         del self.fonts

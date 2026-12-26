@@ -12653,6 +12653,60 @@
     </GlobalSubrs>
   </CFF>
 
+  <BASE>
+    <Version value="0x00010000"/>
+    <HorizAxis>
+      <BaseScriptList>
+        <!-- BaseScriptCount=3 -->
+        <BaseScriptRecord index="0">
+          <BaseScriptTag value="arab"/>
+          <BaseScript>
+            <DefaultMinMax>
+              <MinCoord Format="1">
+                <Coordinate value="-244"/>
+              </MinCoord>
+              <MaxCoord Format="1">
+                <Coordinate value="1221"/>
+              </MaxCoord>
+              <!-- FeatMinMaxCount=0 -->
+            </DefaultMinMax>
+            <!-- BaseLangSysCount=0 -->
+          </BaseScript>
+        </BaseScriptRecord>
+        <BaseScriptRecord index="1">
+          <BaseScriptTag value="grek"/>
+          <BaseScript>
+            <DefaultMinMax>
+              <MinCoord Format="1">
+                <Coordinate value="-200"/>
+              </MinCoord>
+              <MaxCoord Format="1">
+                <Coordinate value="800"/>
+              </MaxCoord>
+              <!-- FeatMinMaxCount=0 -->
+            </DefaultMinMax>
+            <!-- BaseLangSysCount=0 -->
+          </BaseScript>
+        </BaseScriptRecord>
+        <BaseScriptRecord index="2">
+          <BaseScriptTag value="latn"/>
+          <BaseScript>
+            <DefaultMinMax>
+              <MinCoord Format="1">
+                <Coordinate value="-200"/>
+              </MinCoord>
+              <MaxCoord Format="1">
+                <Coordinate value="800"/>
+              </MaxCoord>
+              <!-- FeatMinMaxCount=0 -->
+            </DefaultMinMax>
+            <!-- BaseLangSysCount=0 -->
+          </BaseScript>
+        </BaseScriptRecord>
+      </BaseScriptList>
+    </HorizAxis>
+  </BASE>
+
   <GDEF>
     <Version value="0x00010002"/>
     <GlyphClassDef>
