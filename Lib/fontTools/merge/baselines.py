@@ -1,4 +1,4 @@
-"""Merge BASE records and optionally derive per-script horizontal extents."""
+"""Merge BASE records and derive per-script horizontal extents."""
 
 from collections import Counter, defaultdict
 

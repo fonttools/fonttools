@@ -20,10 +20,11 @@ supports format 12. BMP maps that fit in format 4 keep their representation.
 Script-specific line metrics
 ----------------------------
 
-Use ``fonttools merge --script-metrics`` or ``Merger(Options(script_metrics=True))``
-to fill missing horizontal ``BASE`` default MinMax records. Applications can
-then query the ascender and descender for a script. The first font still sets
-the line spacing for applications that use font-wide metrics.
+By default, the merger fills missing horizontal ``BASE`` default MinMax records.
+Applications can then query the ascender and descender for each script. The
+first font still sets the line spacing for applications that use font-wide
+metrics. To merge existing ``BASE`` data without generating new extents, use
+``--no-script-metrics`` or ``Merger(Options(script_metrics=False))``.
 
 For each OpenType script tag, the input that contributes the most Unicode
 characters of that script to the merged cmap supplies its metrics. Ties go

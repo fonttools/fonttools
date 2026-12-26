@@ -453,10 +453,7 @@ def test_script_metrics(extended):
     if extended:
         upper_tables(latin)
     fonts = [latin, arabic, deva]
-    assert "BASE" not in _merge_and_recompile(fonts)
-    options = Options()
-    options.parse_opts(["--script-metrics"])
-    merged = _merge_and_recompile(fonts, options)
+    merged = _merge_and_recompile(fonts)
     assert merged["HHEA" if extended else "hhea"].ascent == 800
     assert merged["BASE"].table.HorizAxis.BaseTagList is None
     scripts = _base_scripts(merged)
@@ -467,8 +464,10 @@ def test_script_metrics(extended):
         "latn": (800, -200),
     }
     assert all(s.BaseValues is None for s in scripts.values())
-    options.drop_tables = ["BASE"]
+    options = Options()
+    options.parse_opts(["--no-script-metrics"])
     assert "BASE" not in _merge_and_recompile(fonts, options)
+    assert "BASE" not in _merge_and_recompile(fonts, Options(drop_tables=["BASE"]))
 
 
 def test_script_metrics_uses_surviving_mappings():
@@ -480,11 +479,11 @@ def test_script_metrics_uses_surviving_mappings():
         _script_font(0x46, 3, 1100, -600),
         _script_font(0x20, 1, 1200, -700),
     ]
-    merged = _merge_and_recompile(fonts, Options(script_metrics=True))
+    merged = _merge_and_recompile(fonts)
     scripts = _base_scripts(merged)
     assert list(scripts) == ["latn"]
     assert _extents(scripts["latn"]) == (900, -300)
-    assert "BASE" not in _merge_and_recompile(fonts[-1:], Options(script_metrics=True))
+    assert "BASE" not in _merge_and_recompile(fonts[-1:])
 
 
 def test_script_metrics_preserve_baselines_and_explicit_extents():
@@ -503,7 +502,10 @@ def test_script_metrics_preserve_baselines_and_explicit_extents():
         } BASE;
     """,
     )
-    merged = _merge_and_recompile([latin, han], Options(script_metrics=True))
+    existing = _merge_and_recompile([latin, han], Options(script_metrics=False))
+    assert set(_base_scripts(existing)) == {"DFLT", "hani"}
+    assert _extents(_base_scripts(existing)["hani"]) == (1000, -300)
+    merged = _merge_and_recompile([latin, han])
     assert (
         merged["BASE"].table.VertAxis
         == ttLib.TTFont(_compile(han))["BASE"].table.VertAxis
@@ -562,7 +564,7 @@ def test_merge_base_variations():
         coord = _base_scripts(font)[tag].BaseValues.BaseCoord[0]
         coord.Format = 3
         coord.DeviceTable = builder.buildVarDevTable(0)
-    merged = _merge_and_recompile(fonts, Options(script_metrics=True))
+    merged = _merge_and_recompile(fonts)
     base = merged["BASE"].table
     instancer = VarStoreInstancer(base.VarStore, merged["fvar"].axes, {"wght": 1.0})
     for tag, delta in [("latn", 10), ("hani", 30)]:

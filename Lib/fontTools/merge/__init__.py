@@ -5,14 +5,14 @@
 """Merge multiple fonts into one.
 
 usage: fonttools merge [font1 ... fontN] [--input-file=filelist.txt] [--output-file=merged.ttf] [--import-file=tables.ttx]
-                                   [--drop-tables=tags] [--script-metrics] [--verbose] [--timing]
+                                   [--drop-tables=tags] [--no-script-metrics] [--verbose] [--timing]
 
  font1 ... fontN              Files to merge.
  --input-file=<filename>      Read files to merge from a text file, each path new line. # Comment lines allowed.
  --output-file=<filename>     Specify output file name (default: merged.ttf).
  --import-file=<filename>     TTX file to import after merging. This can be used to set metadata.
  --drop-tables=<table tags>   Comma separated list of table tags to skip, case sensitive.
- --script-metrics             Preserve per-script horizontal extents in BASE.
+ --no-script-metrics          Skip generating per-script horizontal extents in BASE.
  --verbose                    Output progress information.
  --timing                     Output progress timing.
  -h, --help                   Show this help message and exit.
@@ -100,8 +100,8 @@ class Merger(object):
       fonts must have a ``GSUB`` table.
 
     Attributes:
-            options: Merge options. Set ``Options(script_metrics=True)`` to add
-                per-script horizontal extents in the ``BASE`` table.
+            options: Merge options. Set ``Options(script_metrics=False)`` to skip
+                generating per-script horizontal extents in the ``BASE`` table.
     """
 
     def __init__(self, options=None):
