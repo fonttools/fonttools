@@ -482,6 +482,30 @@ def test_subset_svg_empty_table(empty_svg_font, tmp_path):
     assert "SVG " not in TTFont(subset_path)
 
 
+def test_subset_svg_updates_all_references(empty_svg_font, tmp_path):
+    font = empty_svg_font
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<linearGradient id="glyph5"/><g id="glyph3">'
+        "<style>#glyph3{stroke:red}#glyph5{color:red}</style>"
+        '<path fill="url(#glyph5)"/></g></svg>'
+    )
+    font["SVG "].docList.append((svg, 3, 3))
+    svg_font_path = tmp_path / "TestSVG.ttf"
+    font.save(svg_font_path)
+    subset_path = svg_font_path.with_suffix(".subset.ttf")
+
+    subset.main([str(svg_font_path), f"--output-file={subset_path}", "--gids=3"])
+
+    # the gradient isn't a glyph of the subset, so its id gets a leading dot
+    assert TTFont(subset_path)["SVG "].docList[0].data == (
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<linearGradient id=".glyph5"/><g id="glyph1">'
+        "<style>#glyph1{stroke:red}#\\.glyph5{color:red}</style>"
+        '<path fill="url(#.glyph5)"/></g></svg>'
+    )
+
+
 def test_subset_svg_missing_glyph(empty_svg_font, tmp_path):
     font = empty_svg_font
 

@@ -19,13 +19,17 @@ from fontTools.ttLib.tables.S_V_G_ import SVGDocument
 __all__ = ["subset_glyphs"]
 
 
-GID_RE = re.compile(r"^glyph(\d+)$")
+# The spec doesn't allow leading zeros
+GID_RE = re.compile(r"^glyph(0|[1-9][0-9]*)$")
+# url(#id), or a #glyph<ID> selector
+CSS_REF_RE = re.compile(r"""(url\(\s*["']?#)([^"')\s]+)|#(glyph[0-9]+)(?![\w\\-])""")
 
 NAMESPACES = {
     "svg": "http://www.w3.org/2000/svg",
     "xlink": "http://www.w3.org/1999/xlink",
 }
 XLINK_HREF = f'{{{NAMESPACES["xlink"]}}}href'
+STYLE = f'{{{NAMESPACES["svg"]}}}style'
 
 
 @cache
@@ -162,14 +166,23 @@ def href_local_target(el: etree.Element) -> Optional[str]:
     return None
 
 
-def update_glyph_href_links(svg: etree.Element, id_map: Dict[str, str]) -> None:
-    # update all xlink:href="#glyph..." attributes to point to the new glyph ids
-    for el in xpath(".//svg:*[starts-with(@xlink:href, '#glyph')]")(svg):
-        old_id = href_local_target(el)
-        assert old_id is not None
-        if old_id in id_map:
-            new_id = id_map[old_id]
-            el.attrib[XLINK_HREF] = f"#{new_id}"
+def update_glyph_references(svg: etree.Element, id_map: Dict[str, str]) -> None:
+    # update the references to the renamed ids: href="#glyph...", url(#glyph...) in
+    # any attribute, and url(#glyph...) and #glyph... selectors in style sheets
+    def update_css_ref(m):
+        if m[1]:
+            return m[1] + id_map.get(m[2], m[2])
+        return "#" + id_map.get(m[3], m[3]).replace(".", "\\.")
+
+    for el in xpath("descendant-or-self::svg:*")(svg):
+        for name, value in el.attrib.items():
+            if name in ("href", XLINK_HREF):
+                if value[:1] == "#" and value[1:] in id_map:
+                    el.attrib[name] = f"#{id_map[value[1:]]}"
+            elif "url(" in value:
+                el.attrib[name] = CSS_REF_RE.sub(update_css_ref, value)
+        if el.tag == STYLE and el.text:
+            el.text = CSS_REF_RE.sub(update_css_ref, el.text)
 
 
 def ranges(ints: Iterable[int]) -> Iterator[Tuple[int, int]]:
@@ -238,7 +251,7 @@ def subset_glyphs(self, s) -> bool:
 
         if not s.options.retain_gids:
             id_map = remap_glyph_ids(svg, glyph_index_map)
-            update_glyph_href_links(svg, id_map)
+            update_glyph_references(svg, id_map)
 
         new_doc = etree.tostring(svg, pretty_print=s.options.pretty_svg).decode("utf-8")
 
