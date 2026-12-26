@@ -30,7 +30,7 @@ from fontTools.merge.cmap import (
     renameCFFCharStrings,
     _flattenDmap,
 )
-from fontTools.merge.layout import layoutPreMerge, layoutPostMerge
+from fontTools.merge.layout import layoutPreMerge, layoutPostMerge, shareMarkBaseAnchors
 from fontTools.merge.options import Options
 from fontTools.merge.variations import checkVariationAxes, mergeLayoutVarStore
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
@@ -217,6 +217,9 @@ class Merger(object):
                 addLineGapToDescent=self.options.add_line_gap_to_descent,
             )
         del self._layoutVarStore
+
+        shareMarkBaseAnchors(mega, self.duplicateGlyphsPerFont)
+
         del self.duplicateGlyphsPerFont
         del self.fonts
 
