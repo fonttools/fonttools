@@ -23,6 +23,15 @@ def test_calcBounds():
     assert calcBounds([(0, 40), (0, 100), (50, 50), (80, 10)]) == (0, 10, 80, 100)
 
 
+def test_calcBounds_iterator():
+    assert calcBounds(zip([1, 4, 2], [8, 3, 9])) == (1, 3, 4, 9)
+    assert calcBounds(iter(())) == (0, 0, 0, 0)
+
+
+def test_calcIntBounds_iterator():
+    assert calcIntBounds(iter([(2.5, -1.5), (1.2, 4.1)])) == (1, -1, 3, 4)
+
+
 def test_calcIntBounds():
     assert calcIntBounds([(0.1, 40.1), (0.1, 100.1), (49.9, 49.9), (78.5, 9.5)]) == (
         0,
