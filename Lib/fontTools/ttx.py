@@ -481,13 +481,25 @@ class _TempNameFilter(logging.Filter):
         self.temp_output = temp_output
         self.output = output
 
+    def _rename(self, value):
+        if isinstance(value, str) and self.temp_output in value:
+            return value.replace(self.temp_output, self.output)
+        return value
+
     def filter(self, record):
-        if self.temp_output in record.msg:
-            record.msg = record.msg.replace(self.temp_output, self.output)
+        record.msg = self._rename(record.msg)
         if record.args:
-            record.args = tuple(
-                self.output if arg == self.temp_output else arg for arg in record.args
-            )
+            if isinstance(record.args, dict):
+                # Some log calls pass a single mapping as args (for
+                # example the Timer in loggingTools); iterating it would
+                # yield its keys and corrupt the record.
+                record.args = {
+                    key: self._rename(value) for key, value in record.args.items()
+                }
+            elif isinstance(record.args, tuple):
+                record.args = tuple(self._rename(arg) for arg in record.args)
+            else:
+                record.args = self._rename(record.args)
         return True
 
 
