@@ -43,6 +43,13 @@ def test_Vector():
         v.newAttr = 12
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_vector_comparison_with_none():
+    v = Vector([1])
+    assert (v == None) is False
+    assert (v != None) is True
+
+
 def test_vector_lazy_list_equality():
     v = Vector([1, 2])
     items = LazyList([1, 2])
