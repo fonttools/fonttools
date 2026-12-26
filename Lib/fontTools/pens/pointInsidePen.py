@@ -134,7 +134,14 @@ class PointInsidePen(BasePen):
                     if y4 == y:
                         roots.append(1)
                     break
-        solutions = sorted({t for t in roots if 0 <= t <= 1})
+        solutions = {t for t in roots if 0 <= t <= 1}
+        # An endpoint on the ray is a root, but solveCubic may return it
+        # rounded to just outside [0, 1].
+        if y1 == y:
+            solutions.add(0)
+        if y4 == y:
+            solutions.add(1)
+        solutions = sorted(solutions)
         if not solutions:
             return
 
