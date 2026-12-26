@@ -103,8 +103,10 @@ class StatisticsControlPen(StatisticsBase, BasePen):
         BasePen.__init__(self, glyphset)
         StatisticsBase.__init__(self)
         self._nodes = []
+        self._contourStarts = []
 
     def _moveTo(self, pt):
+        self._contourStarts.append(len(self._nodes))
         self._nodes.append(complex(*pt))
         self._startPoint = pt
 
@@ -135,14 +137,17 @@ class StatisticsControlPen(StatisticsBase, BasePen):
         nodes = self._nodes
         n = len(nodes)
 
-        # Triangle formula
-        self.area = (
-            sum(
+        # Triangle formula, summed over each contour separately so that
+        # no edges are added between the start points of different contours.
+        area = 0
+        ends = self._contourStarts[1:] + [n]
+        for start, end in zip(self._contourStarts, ends):
+            contour = nodes[start:end]
+            area += sum(
                 (p0.real * p1.imag - p1.real * p0.imag)
-                for p0, p1 in zip(nodes, nodes[1:] + nodes[:1])
+                for p0, p1 in zip(contour, contour[1:] + contour[:1])
             )
-            / 2
-        )
+        self.area = area / 2
 
         # Center of mass
         # https://en.wikipedia.org/wiki/Center_of_mass#A_system_of_particles
