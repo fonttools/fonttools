@@ -2365,9 +2365,47 @@ def _has_gvar_sentinel(font, axisTag, support, sentinel):
 
 
 class InstantiateAvar2Test(object):
-    def test_partial_limit_axis_roundtrip_matches_direct_instance(self, avar2_varfont):
+    @pytest.mark.parametrize("keepAvar", [False, True], ids=["no-avar", "avar1"])
+    def test_use_avar2(self, varfont, keepAvar):
+        if not keepAvar:
+            del varfont["avar"]
+        limits = {"wght": (500, 500, 800)}
+        partial = instancer.instantiateVariableFont(varfont, limits, useAvar2=True)
+        assert getattr(varfont.get("avar"), "majorVersion", 1) == 1
+        assert ("avar" in varfont) == keepAvar
+
+        buf = BytesIO()
+        partial.save(buf)
+        buf.seek(0)
+        partial = ttLib.TTFont(buf)
+        assert partial["avar"].majorVersion == 2
+        assert partial["avar"].table.VarStore is not None
+        wght = next(axis for axis in partial["fvar"].axes if axis.axisTag == "wght")
+        assert (wght.minValue, wght.defaultValue, wght.maxValue) == (500, 500, 800)
+        for weight in range(500, 801, 25):
+            location = {"wght": weight, "wdth": 80}
+            assert _avar2_final_coords(partial, location) == pytest.approx(
+                _avar2_final_coords(varfont, location), abs=2 / 16384
+            )
+
+    def test_use_avar2_noop_and_full(self, varfont):
+        del varfont["avar"]
+        noop = instancer.instantiateVariableFont(
+            varfont, {"wght": (100, 400, 900)}, useAvar2=True
+        )
+        assert "avar" not in noop
+        full = instancer.instantiateVariableFont(
+            varfont, {"wght": 600}, static=True, useAvar2=True
+        )
+        assert "avar" not in full
+        assert "fvar" not in full
+
+    @pytest.mark.parametrize("useAvar2", [False, True])
+    def test_partial_limit_axis_roundtrip_matches_direct_instance(
+        self, avar2_varfont, useAvar2
+    ):
         partial = instancer.instantiateVariableFont(
-            avar2_varfont, {"wght": (300, 400, 700)}
+            avar2_varfont, {"wght": (300, 400, 700)}, useAvar2=useAvar2
         )
 
         wght = next(axis for axis in partial["fvar"].axes if axis.axisTag == "wght")
