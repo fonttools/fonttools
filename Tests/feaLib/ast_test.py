@@ -43,6 +43,14 @@ class AstTest(unittest.TestCase):
         )
         self.assertEqual(statement.asFea(), "pos a' <NULL>;")
 
+    def test_ignore_statements_keep_marks_without_context(self):
+        for keyword in ("sub", "pos"):
+            rule = f"ignore {keyword} a' b', c', d e' f;"
+            with self.subTest(rule=rule):
+                fea = f"feature test {{ {rule} }} test;"
+                doc = Parser(StringIO(fea), glyphNames=()).parse()
+                self.assertEqual(doc.statements[0].statements[0].asFea(), rule)
+
     def test_name_statements_escape_quote_and_backslash(self):
         string = 'a"b\\c'
         win = r'name "a\0022b\005cc";'
