@@ -109,7 +109,7 @@ class Option:
             return True
         if s in {"auto", "none"}:
             return None
-        raise ValueError("invalid optional bool: {v!r}")
+        raise ValueError(f"invalid optional bool: {v!r}")
 
     @staticmethod
     def validate_optional_bool(v: Any) -> bool:
