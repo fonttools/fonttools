@@ -792,10 +792,12 @@ def instantiateCFF2(
                 commands = specializeCommands(commands, generalizeFirst=not generalize)
         charStringData.append((cs, commands, absolute))
 
+    from array import array
+
     # Within a vsindex, equal delta rows get the same adjustment regardless
     # of the blend's default value. Keep the row numbers in encounter order
     # so we can drop the lookup tables before instancing the VarStore.
-    rowIndices = [[] for _ in varStore.VarData]
+    rowIndices = [array("I") for _ in varStore.VarData]
 
     def storeBlendsToVarStore(arg, cache=None):
         if not isinstance(arg, list):
