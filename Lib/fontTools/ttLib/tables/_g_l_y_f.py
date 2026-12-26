@@ -124,6 +124,9 @@ class table__g_l_y_f(DefaultTable.DefaultTable):
             glyph = Glyph(glyphdata)
             self.glyphs[glyphName] = glyph
             pos = nextPos
+        # The glyphs after the end of loca are empty.
+        for glyphName in glyphOrder[len(loca) - 1 :]:
+            self.glyphs[glyphName] = Glyph()
         if len(data) - nextPos >= 4:
             log.warning(
                 "too much 'glyf' table data: expected %d, received %d bytes",
