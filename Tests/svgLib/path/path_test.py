@@ -65,6 +65,20 @@ class SVGPathTest(object):
             ("endPath", ()),
         ]
 
+    def test_small_line_coordinates_survive_transform(self):
+        svg = SVGPath.fromstring(
+            b'<svg><line x1="0.0001" x2="0.0004"/></svg>',
+            transform=(10000, 0, 0, 10000, 0, 0),
+        )
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert pen.value == [
+            ("moveTo", ((1, 0),)),
+            ("lineTo", ((4, 0),)),
+            ("endPath", ()),
+        ]
+
     def test_transform(self):
         pen = RecordingPen()
         svg = SVGPath.fromstring(SVG_DATA, transform=(1.0, 0, 0, -1.0, 0, 1000))
