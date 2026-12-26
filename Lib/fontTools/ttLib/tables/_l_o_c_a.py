@@ -30,7 +30,11 @@ class table__l_o_c_a(DefaultTable.DefaultTable):
             locations.byteswap()
         if not longFormat:
             locations = array.array("I", (2 * l for l in locations))
-        if len(locations) < (ttFont[self.maxpTag].numGlyphs + 1):
+        # LOCA can end before the last glyph; the glyphs after its end are empty.
+        # In loca, that is an error, but the glyphs are read in the same way.
+        if self.tableTag == "loca" and len(locations) < (
+            ttFont[self.maxpTag].numGlyphs + 1
+        ):
             log.warning(
                 "corrupt 'loca' table, or wrong numGlyphs in 'maxp': %d %d",
                 len(locations) - 1,

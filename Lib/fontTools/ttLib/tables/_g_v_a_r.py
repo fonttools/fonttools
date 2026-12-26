@@ -152,7 +152,9 @@ class table__g_v_a_r(DefaultTable.DefaultTable):
         )
         axisTags = self.getAxisTags_(ttFont)
 
-        assert len(glyphs) == self.glyphCount, (len(glyphs), self.glyphCount)
+        # gvar has a glyph count of its own. If it is smaller than the font's, the
+        # glyphs after the last one have no variations.
+        assert self.glyphCount <= len(glyphs), (len(glyphs), self.glyphCount)
         assert len(axisTags) == self.axisCount, (
             len(axisTags),
             self.axisCount,
@@ -191,7 +193,12 @@ class table__g_v_a_r(DefaultTable.DefaultTable):
             return read_item
 
         read_item = get_read_item()
-        l = LazyDict({glyphs[gid]: read_item for gid in range(self.glyphCount)})
+        l = LazyDict(
+            {
+                glyph: read_item if gid < self.glyphCount else []
+                for gid, glyph in enumerate(glyphs)
+            }
+        )
 
         self.variations = l
 

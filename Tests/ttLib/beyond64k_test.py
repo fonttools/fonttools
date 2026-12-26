@@ -841,6 +841,114 @@ def test_head_written_after_LOCA_with_long_loca():
     assert list(font["GLYF"]["A"].coordinates) == expected_coords
 
 
+def short_loca_gvar_font(uppercase):
+    """A variable font with four glyphs, whose loca and gvar cover only two."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+    from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+    order = [".notdef", "A", "B", "C"]
+    pen = TTGlyphPen(None)
+    pen.moveTo((0, 0))
+    pen.lineTo((0, 700))
+    pen.lineTo((500, 700))
+    pen.closePath()
+
+    fb = FontBuilder(unitsPerEm=1000)
+    fb.setupGlyphOrder(order)
+    fb.setupCharacterMap({0x41: "A", 0x42: "B", 0x43: "C"})
+    fb.setupGlyf({name: Glyph() for name in order} | {"A": pen.glyph()})
+    fb.setupHorizontalMetrics({name: (600, 0) for name in order})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "Test", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    fb.setupFvar([("wght", 400, 400, 900, "Weight")], [])
+    deltas = [(0, 0), (0, 0), (100, 0), (0, 0), (100, 0), (0, 0), (0, 0)]
+    fb.setupGvar({"A": [TupleVariation({"wght": (0, 1, 1)}, deltas)]})
+    fb.setupMaxp()
+    font = fb.font
+    if uppercase:
+        upper_tables(font, validate=False)
+
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+    loca, gvar = ("LOCA", "GVAR") if uppercase else ("loca", "gvar")
+    raw = {tag: bytearray(font.reader[tag]) for tag in (loca, gvar)}
+    del raw[loca][len(raw[loca]) // 5 * 3 :]
+    countSize = 3 if uppercase else 2
+    countOffset = 12
+    assert raw[gvar][countOffset:][:countSize] == (4).to_bytes(countSize, "big")
+    raw[gvar][countOffset : countOffset + countSize] = (2).to_bytes(countSize, "big")
+    for tag, tableData in raw.items():
+        font.tables[tag] = DefaultTable(tag)
+        font.tables[tag].data = bytes(tableData)
+
+    data = BytesIO()
+    font.save(data)
+    return data
+
+
+@pytest.mark.parametrize("lazy", [True, None, False])
+@pytest.mark.parametrize("uppercase", [False, True])
+def test_loca_and_gvar_end_before_last_glyph(uppercase, lazy, caplog):
+    # Both tables have a glyph count of their own. The glyphs after the end of loca
+    # are empty, and those after the end of gvar have no variations.
+    data = short_loca_gvar_font(uppercase)
+    glyf, loca, gvar = (
+        ("GLYF", "LOCA", "GVAR") if uppercase else ("glyf", "loca", "gvar")
+    )
+    font = TTFont(data, lazy=lazy)
+    assert len(font[loca]) == 3
+    assert ("corrupt 'loca' table" in caplog.text) == (not uppercase)
+    assert list(font[glyf].keys()) == font.getGlyphOrder()
+    assert font[glyf]["A"].numberOfContours == 1
+    assert font[glyf]["C"].numberOfContours == 0
+    assert list(font[gvar].variations) == font.getGlyphOrder()
+    assert len(font[gvar].variations["A"]) == 1
+    assert font[gvar].variations["B"] == font[gvar].variations["C"] == []
+
+    glyphSet = font.getGlyphSet(location={"wght": 900})
+    pen = SVGPathPen(glyphSet)
+    glyphSet["C"].draw(pen)
+    assert pen.getCommands() == ""
+    glyphSet["A"].draw(pen)
+    assert pen.getCommands() == "M0 0V700H600Z"
+
+    # Compiling writes full tables.
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+    assert len(font[loca]) == 5
+    assert font[gvar].compile(font) == font.reader[gvar]
+    assert font[gvar].glyphCount == 4
+
+
+@pytest.mark.parametrize("uppercase", [False, True])
+def test_subset_and_instantiate_glyphs_after_end_of_loca(uppercase):
+    from fontTools.subset import Options, Subsetter
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    glyf = "GLYF" if uppercase else "glyf"
+    font = TTFont(short_loca_gvar_font(uppercase))
+    subsetter = Subsetter(Options(glyph_names=True))
+    subsetter.populate(unicodes=[0x41, 0x43])
+    subsetter.subset(font)
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(data)
+    assert font.getGlyphOrder() == [".notdef", "A", "C"]
+    assert font[glyf]["C"].numberOfContours == 0
+
+    font = instantiateVariableFont(
+        TTFont(short_loca_gvar_font(uppercase)), {"wght": 900}
+    )
+    assert font[glyf]["A"].xMax == 600
+    assert font[glyf]["C"].numberOfContours == 0
+
+
 def test_upper_tables_replaces_bmp_format4_cmap_with_format12():
     font = TTFont()
     font.setGlyphOrder(
