@@ -210,6 +210,86 @@ class TTXTest(unittest.TestCase):
                 ),
             )
 
+    def test_process_failed_dump_removes_output_file(self):
+        # https://github.com/fonttools/fonttools/issues/972
+        file_name = "TestTTC.ttc"
+        font_path = self.getpath(file_name)
+        temp_path = self.temp_font(font_path, file_name)
+        jobs, options = ttx.parseOptions([temp_path])
+        ttx_file_path = jobs[0][2]
+        # parseOptions already created (touched) the output file
+        self.assertTrue(os.path.exists(ttx_file_path))
+        # dumping a TTC without a font number raises an error
+        with self.assertRaises(TTLibError):
+            ttx.process(jobs, options)
+        self.assertFalse(os.path.exists(ttx_file_path))
+
+    def test_process_failed_compile_removes_output_file(self):
+        # https://github.com/fonttools/fonttools/issues/972
+        self.temp_dir()
+        bad_ttx = os.path.join(self.tempdir, "bad.ttx")
+        with open(bad_ttx, "w") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<ttFont sfntVersion="\\x00\\x01\\x00\\x00">\n'
+                "<head>"
+                '<tableVersion value="1.0"/><flags value="bogus"/>'
+                "</head>\n</ttFont>\n"
+            )
+        jobs, options = ttx.parseOptions([bad_ttx])
+        ttf_file_path = jobs[0][2]
+        self.assertTrue(os.path.exists(ttf_file_path))
+        with self.assertRaises(Exception):
+            ttx.process(jobs, options)
+        self.assertFalse(os.path.exists(ttf_file_path))
+
+    def test_process_failed_compile_keeps_existing_output_file(self):
+        # A failed conversion must not delete an output file that
+        # already existed with content from an earlier run.
+        self.temp_dir()
+        bad_ttx = os.path.join(self.tempdir, "bad.ttx")
+        with open(bad_ttx, "w") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<ttFont sfntVersion="\\x00\\x01\\x00\\x00">\n'
+                "<head></ttFont>\n"
+            )
+        out_path = os.path.join(self.tempdir, "out.ttf")
+        with open(out_path, "w") as f:
+            f.write("GOOD")
+        jobs, options = ttx.parseOptions(["-f", "-o", out_path, bad_ttx])
+        with self.assertRaises(Exception):
+            ttx.process(jobs, options)
+        with open(out_path) as f:
+            self.assertEqual(f.read(), "GOOD")
+
+    def test_process_output_mode_and_symlink(self):
+        # The temp file must not narrow the output mode to 0600, and a
+        # symlinked output must stay a symlink (#4513 review).
+        if sys.platform == "win32":
+            self.skipTest("posix modes and symlinks")
+        self.temp_dir()
+        font_path = self.getpath("TestTTF.ttf")
+        temp_path = self.temp_font(font_path, "TestTTF.ttf")
+        out_path = os.path.join(self.tempdir, "out.ttx")
+        with open(out_path, "w") as f:
+            f.write("old")
+        os.chmod(out_path, 0o644)
+        jobs, options = ttx.parseOptions(["-f", "-o", out_path, temp_path])
+        with self.assertLogs("fontTools.ttx", level="INFO") as logs:
+            ttx.process(jobs, options)
+        self.assertEqual(os.stat(out_path).st_mode & 0o777, 0o644)
+        self.assertTrue(any("out.ttx" in line for line in logs.output))
+        self.assertFalse(any("out.ttx." in line for line in logs.output))
+
+        target = os.path.join(self.tempdir, "target.ttx")
+        link = os.path.join(self.tempdir, "link.ttx")
+        os.symlink(target, link)
+        jobs, options = ttx.parseOptions(["-f", "-o", link, temp_path])
+        ttx.process(jobs, options)
+        self.assertTrue(os.path.islink(link))
+        self.assertTrue(os.path.exists(target))
+
     def test_parseOptions_splitTables(self):
         file_name = "TestTTF.ttf"
         font_path = self.getpath(file_name)
