@@ -281,6 +281,13 @@ class WOFF2DirectoryEntryTest(unittest.TestCase):
     def setUp(self):
         self.entry = WOFF2DirectoryEntry()
 
+    def test_transformVersion_can_be_lowered(self):
+        self.entry.flags = getKnownTagIndex("glyf")
+        self.entry.transformVersion = 3
+        self.entry.transformVersion = 0
+        self.assertEqual(self.entry.transformVersion, 0)
+        self.assertEqual(self.entry.flags, getKnownTagIndex("glyf"))
+
     def test_not_enough_data_table_flags(self):
         with self.assertRaisesRegex(ttLib.TTLibError, "can't read table 'flags'"):
             self.entry.fromString(b"")
