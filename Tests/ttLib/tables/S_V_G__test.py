@@ -5,7 +5,7 @@ import struct
 from fontTools.misc import etree
 from fontTools.misc.testTools import getXML, parseXML
 from fontTools.ttLib import TTFont
-from fontTools.ttLib.tables.S_V_G_ import table_S_V_G_
+from fontTools.ttLib.tables.S_V_G_ import SVGDocument, table_S_V_G_
 
 import pytest
 
@@ -113,6 +113,23 @@ def font():
 def test_decompile_and_compile(font):
     table = table_S_V_G_()
     table.decompile(OTSVG_DATA, font)
+    assert table.compile(font) == OTSVG_DATA
+
+
+def test_decompile_shares_documents(font):
+    table = table_S_V_G_()
+    table.decompile(OTSVG_DATA, font)
+    assert table.docList[0].data is table.docList[2].data
+
+
+@pytest.mark.parametrize("doc_type", [bytes, bytearray, bytes.decode])
+def test_compile_document_types(font, doc_type):
+    table = table_S_V_G_()
+    table.docList = [
+        SVGDocument(doc_type(SVG_DOCS[0]), 1, 2),
+        SVGDocument(doc_type(SVG_DOCS[1]), 3, 3, compressed=True),
+        SVGDocument(doc_type(SVG_DOCS[0]), 4, 4),
+    ]
     assert table.compile(font) == OTSVG_DATA
 
 
