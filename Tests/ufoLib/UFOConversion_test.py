@@ -5,6 +5,7 @@ import tempfile
 from io import open
 from fontTools.ufoLib import UFOReader, UFOWriter
 from fontTools.ufoLib import plistlib
+from fontTools.ufoLib.converters import convertUFO1OrUFO2KerningToUFO3Kerning
 from .testSupport import expectedFontInfo1To2Conversion, expectedFontInfo2To1Conversion
 
 # the format version 1 lib.plist contains some data
@@ -374,3 +375,32 @@ class KerningDownConversionTestCase(unittest.TestCase):
                 )
         finally:
             self.tearDownUFO()
+
+    def testKerningGroupRenameCollisionPreservesBothGroups(self):
+        groups1 = {"@MMK_L_A": ["A", "Aacute"], "A": ["A.alt"]}
+        kerning1 = {"@MMK_L_A": {"V": -50}, "A": {"T": -30}}
+        newKerning1, newGroups1, maps1 = convertUFO1OrUFO2KerningToUFO3Kerning(
+            kerning1, dict(groups1), []
+        )
+        self.assertEqual(
+            maps1["side1"],
+            {"@MMK_L_A": "public.kern1.A", "A": "public.kern1.A1"},
+        )
+        self.assertEqual(newGroups1["public.kern1.A"], ["A", "Aacute"])
+        self.assertEqual(newGroups1["public.kern1.A1"], ["A.alt"])
+        self.assertEqual(newKerning1["public.kern1.A"], {"V": -50})
+        self.assertEqual(newKerning1["public.kern1.A1"], {"T": -30})
+
+        groups2 = {"@MMK_R_V": ["V", "W"], "V": ["V.alt"]}
+        kerning2 = {"A": {"@MMK_R_V": -50, "V": -30}}
+        newKerning2, newGroups2, maps2 = convertUFO1OrUFO2KerningToUFO3Kerning(
+            kerning2, dict(groups2), []
+        )
+        self.assertEqual(
+            maps2["side2"],
+            {"@MMK_R_V": "public.kern2.V", "V": "public.kern2.V1"},
+        )
+        self.assertEqual(newGroups2["public.kern2.V"], ["V", "W"])
+        self.assertEqual(newGroups2["public.kern2.V1"], ["V.alt"])
+        self.assertEqual(newKerning2["A"]["public.kern2.V"], -50)
+        self.assertEqual(newKerning2["A"]["public.kern2.V1"], -30)
