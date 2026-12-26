@@ -43,6 +43,14 @@ class AstTest(unittest.TestCase):
         )
         self.assertEqual(statement.asFea(), "pos a' <NULL>;")
 
+    def test_anchor_contourpoint_zero(self):
+        anchor = ast.Anchor(120, -20, contourpoint=0)
+        self.assertEqual(anchor.asFea(), "<anchor 120 -20 contourpoint 0>")
+
+    def test_anchor_definition_contourpoint_zero(self):
+        statement = ast.AnchorDefinition("foo", 120, -20, contourpoint=0)
+        self.assertEqual(statement.asFea(), "anchorDef 120 -20 contourpoint 0 foo;")
+
     def test_name_statements_escape_quote_and_backslash(self):
         string = 'a"b\\c'
         win = r'name "a\0022b\005cc";'
