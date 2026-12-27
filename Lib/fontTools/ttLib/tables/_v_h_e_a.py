@@ -50,6 +50,32 @@ class table__v_h_e_a(DefaultTable.DefaultTable):
     metricsTableTag = "vmtx"
     outlineTags = ("glyf", "CFF ", "CFF2")
 
+    # Version 1.1 renamed the vertical typographic metrics. Keep the original
+    # names as storage so existing Python code and TTX files still work.
+    @property
+    def vertTypoAscender(self):
+        return self.ascent
+
+    @vertTypoAscender.setter
+    def vertTypoAscender(self, value):
+        self.ascent = value
+
+    @property
+    def vertTypoDescender(self):
+        return self.descent
+
+    @vertTypoDescender.setter
+    def vertTypoDescender(self, value):
+        self.descent = value
+
+    @property
+    def vertTypoLineGap(self):
+        return self.lineGap
+
+    @vertTypoLineGap.setter
+    def vertTypoLineGap(self, value):
+        self.lineGap = value
+
     def decompile(self, data, ttFont):
         sstruct.unpack(self.tableFormat, data, self)
 
