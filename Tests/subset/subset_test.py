@@ -1522,7 +1522,7 @@ class SubsetTest:
         assert subsetfont.getBestCmap() == {0x61: "a"}
 
     def _make_cmap_font(self, tables):
-        glyph_order = [".notdef", "a", "b"]
+        glyph_order = [".notdef", "a", "b", "c"]
         fb = FontBuilder(1000, isTTF=True)
         fb.setupGlyphOrder(glyph_order)
         fb.setupCharacterMap({})
@@ -1540,6 +1540,31 @@ class SubsetTest:
         table.platformID, table.platEncID, table.language = platformID, platEncID, 0
         table.cmap = cmap
         return table
+
+    @pytest.mark.parametrize("sara_am", [0x0E33, 0x0EB3])
+    def test_cmap_sara_am(self, sara_am):
+        thai = {0x0E33: "a", 0x0E4D: "b", 0x0E32: "c"}
+        lao = {0x0EB3: "a", 0x0ECD: "b", 0x0EB2: "c"}
+        table = self._cmap_subtable(4, 3, 1, thai | lao)
+        font = self._make_cmap_font([table])
+        subsetter = subset.Subsetter(options=subset.Options(glyph_names=True))
+        subsetter.populate(text=chr(sara_am))
+        subsetter.subset(font)
+
+        data = io.BytesIO()
+        font.save(data)
+        data.seek(0)
+        assert TTFont(data).getBestCmap() == (thai if sara_am in thai else lao)
+
+    def test_cmap_sara_am_missing_component(self):
+        # A missing component isn't a missing requested character.
+        cmap = {0x0E33: "a", 0x0E32: "b"}
+        font = self._make_cmap_font([self._cmap_subtable(4, 3, 1, cmap)])
+        options = subset.Options(ignore_missing_unicodes=False)
+        subsetter = subset.Subsetter(options=options)
+        subsetter.populate(unicodes=[0x0E33])
+        subsetter.subset(font)
+        assert font.getBestCmap() == cmap
 
     def test_cmap_format12_kept_when_format4_exists(self):
         # An existing format 4 subtable for the same encoding, even with a

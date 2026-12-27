@@ -3205,7 +3205,6 @@ def prune_post_subset(self, font, options):
 
 
 def _cmap_add_bidi_mirroring(s):
-    # Closure unicodes, which for now is pulling in bidi mirrored variants
     if s.options.bidi_closure:
         additional_unicodes = set()
         for u in s.unicodes_requested:
@@ -3215,7 +3214,20 @@ def _cmap_add_bidi_mirroring(s):
         s.unicodes_requested.update(additional_unicodes)
 
 
+def _cmap_closure_unicodes(unicodes):
+    # HarfBuzz decomposes Thai and Lao SARA AM before glyph lookup (#615).
+    # Keep the components if present, but don't report them as missing
+    # unless they were explicitly requested.
+    components = set()
+    if 0x0E33 in unicodes:
+        components.update((0x0E4D, 0x0E32))
+    if 0x0EB3 in unicodes:
+        components.update((0x0ECD, 0x0EB2))
+    return unicodes if components.issubset(unicodes) else unicodes | components
+
+
 def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
+    unicodes = _cmap_closure_unicodes(s.unicodes_requested)
     tables = [t for t in self.tables if t.isUnicode()]
     matched_unicodes = set()
     covered_unicodes = None
@@ -3234,8 +3246,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
                 matches = [
                     (u, g)
                     for u, g in cmap
-                    if u in s.unicodes_requested
-                    and (varSelector, u) not in excluded_uvs
+                    if u in unicodes and (varSelector, u) not in excluded_uvs
                 ]
                 # Glyph zero is a miss, so it must not suppress cmap fallback
                 # when this is DMAP. None denotes a default UVS and is a match.
@@ -3253,7 +3264,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
             )
         else:
             cmap = table.cmap
-            intersection = s.unicodes_requested.intersection(cmap.keys())
+            intersection = unicodes.intersection(cmap.keys())
             intersection.difference_update(excluded_unicodes)
             if self.tableTag == "DMAP":
                 # Glyph zero is a miss, not a replacement for cmap fallback.
@@ -3325,6 +3336,7 @@ def prune_pre_subset(self, font, options):
 @_add_method(ttLib.getTableClass("cmap"))
 def subset_glyphs(self, s):
     s.glyphs = None  # We use s.glyphs_requested and s.unicodes_requested only
+    unicodes = _cmap_closure_unicodes(s.unicodes_requested)
     is_cmap = self.tableTag == "cmap"
     excluded_unicodes = getattr(s, "unicodes_dmaped", ()) if is_cmap else ()
     excluded_uvs = getattr(s, "uvs_dmaped", ()) if is_cmap else ()
@@ -3348,7 +3360,7 @@ def subset_glyphs(self, s):
                     (u, g)
                     for u, g in l
                     if g in s.glyphs_requested
-                    or (u in s.unicodes_requested and (v, u) not in excluded_uvs)
+                    or (u in unicodes and (v, u) not in excluded_uvs)
                 ]
                 for v, l in t.uvsDict.items()
                 if s.options.retain_all_variation_sequences or v in s.unicodes_requested
@@ -3361,7 +3373,7 @@ def subset_glyphs(self, s):
                 if (is_cmap or g != s.orig_glyph_order[0])
                 and (
                     g in s.glyphs_requested
-                    or (u in s.unicodes_requested and u not in excluded_unicodes)
+                    or (u in unicodes and u not in excluded_unicodes)
                 )
             }
             # Collect format 12 tables that hold only basic multilingual plane
