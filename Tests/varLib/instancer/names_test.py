@@ -249,6 +249,48 @@ def test_updateNameTable_missing_axisValues(varfont):
         instancer.names.updateNameTable(varfont, {"wght": 200})
 
 
+def test_instantiateVariableFont_missing_axisValue_name_on_platform(varfont):
+    name = varfont["name"]
+    name.setName("Test Variable Font", 1, 1, 0, 0)
+    name.setName("Regular", 2, 1, 0, 0)
+    name.removeNames(nameID=258, platformID=1, platEncID=0, langID=0)
+
+    instance = instancer.instantiateVariableFont(
+        varfont, {"wght": 100}, updateFontNames=True
+    )
+
+    name = instance["name"]
+    assert name.getName(1, 3, 1, 0x409).toUnicode() == "Test Variable Font Thin"
+    assert name.getName(17, 3, 1, 0x409).toUnicode() == "Thin"
+    assert name.getName(1, 1, 0, 0).toUnicode() == "Test Variable Font"
+    assert name.getName(2, 1, 0, 0).toUnicode() == "Regular"
+    assert name.getName(17, 1, 0, 0) is None
+
+
+def test_instantiateVariableFont_ribbi_update_preserves_skipped_platform_names(varfont):
+    name = varfont["name"]
+    name.setName("Test Variable Font", 1, 1, 0, 0)
+    name.setName("Regular", 2, 1, 0, 0)
+    name.setName("Test Variable Font", 16, 1, 0, 0)
+    name.setName("Bold", 17, 1, 0, 0)
+    name.removeNames(nameID=258, platformID=1, platEncID=0, langID=0)
+    name.setName("Bold", 258, 3, 1, 0x409)
+
+    instance = instancer.instantiateVariableFont(
+        varfont, {"wght": 100}, updateFontNames=True
+    )
+
+    name = instance["name"]
+    assert name.getName(1, 3, 1, 0x409).toUnicode() == "Test Variable Font"
+    assert name.getName(2, 3, 1, 0x409).toUnicode() == "Bold"
+    assert name.getName(16, 3, 1, 0x409) is None
+    assert name.getName(17, 3, 1, 0x409) is None
+    assert name.getName(1, 1, 0, 0).toUnicode() == "Test Variable Font"
+    assert name.getName(2, 1, 0, 0).toUnicode() == "Regular"
+    assert name.getName(16, 1, 0, 0).toUnicode() == "Test Variable Font"
+    assert name.getName(17, 1, 0, 0).toUnicode() == "Bold"
+
+
 def test_updateNameTable_missing_stat(varfont):
     del varfont["STAT"]
     with pytest.raises(
