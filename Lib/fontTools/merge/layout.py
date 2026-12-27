@@ -63,15 +63,33 @@ def mergeFeatureLists(lst):
     return ret
 
 
+def mergeRequiredFeatures(lst):
+    if not lst:
+        return 0xFFFF
+    if len(lst) == 1:
+        return lst[0]
+    # A LangSys can only have one required feature. Its tag can change when shapers
+    # apply it, so only combine the lookups of features with the same tag.
+    tags = [f.FeatureTag for f in lst]
+    if any(tag != tags[0] for tag in tags[1:]):
+        raise ValueError(
+            "Cannot merge fonts with different required features for the same "
+            "script and language: %s" % tags
+        )
+    self = otTables.FeatureRecord()
+    self.FeatureTag = tags[0]
+    self.Feature = mergeFeatures([f.Feature for f in lst])
+    return self
+
+
 def mergeLangSyses(lst):
     assert lst
 
-    # TODO Support merging ReqFeatureIndex
-    assert all(l.ReqFeatureIndex == 0xFFFF for l in lst)
-
     self = otTables.LangSys()
     self.LookupOrder = None
-    self.ReqFeatureIndex = 0xFFFF
+    self.ReqFeatureIndex = mergeRequiredFeatures(
+        [l.ReqFeatureIndex for l in lst if l.ReqFeatureIndex != 0xFFFF]
+    )
     self.FeatureIndex = mergeFeatureLists(
         [l.FeatureIndex for l in lst if l.FeatureIndex]
     )
