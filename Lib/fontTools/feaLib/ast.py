@@ -1168,20 +1168,34 @@ class LookupReferenceStatement(Statement):
 class MarkBasePosStatement(Statement):
     """A mark-to-base positioning rule. The ``base`` should be a
     `glyph-containing object`_. The ``marks`` should be a list of
-    (:class:`Anchor`, :class:`MarkClass`) tuples."""
+    (:class:`Anchor`, :class:`MarkClass`) tuples. In a contextual rule,
+    ``marked`` lists the mark classes that form the input glyph class and
+    ``suffix`` contains the lookahead glyphs."""
 
-    def __init__(self, base, marks, location=None):
+    def __init__(self, base, marks, location=None, *, marked=(), suffix=()):
         Statement.__init__(self, location)
         self.base, self.marks = base, marks
+        self.marked, self.suffix = marked, suffix
 
     def build(self, builder):
         """Calls the builder object's ``add_mark_base_pos`` callback."""
-        builder.add_mark_base_pos(self.location, self.base.glyphSet(), self.marks)
+        bases = self.base.glyphSet()
+        if self.marked:
+            glyphs = [g for m in self.marked for g in m.glyphSet()]
+            suffix = [s.glyphSet() for s in self.suffix]
+            builder.add_mark_base_pos(self.location, bases, self.marks, glyphs, suffix)
+        else:
+            builder.add_mark_base_pos(self.location, bases, self.marks)
 
     def asFea(self, indent=""):
         res = "pos base {}".format(self.base.asFea())
         for a, m in self.marks:
-            res += "\n" + indent + SHIFT + "{} mark @{}".format(a.asFea(), m.name)
+            anchor = a.asFea() if a else "<anchor NULL>"
+            res += "\n" + indent + SHIFT + "{} mark @{}".format(anchor, m.name)
+            if m in self.marked:
+                res += "'"
+        if self.suffix:
+            res += " " + " ".join(map(asFea, self.suffix))
         res += ";"
         return res
 

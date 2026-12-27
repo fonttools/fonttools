@@ -191,8 +191,8 @@ class Parser(object):
             location=location,
         )
 
-    def parse_anchor_marks_(self):
-        # Parses a sequence of ``[<anchor> mark @MARKCLASS]*.``
+    def parse_anchor_marks_(self, marked=None):
+        # Collect the marked classes separately for contextual attachment.
         anchorMarks = []  # [(self.ast.Anchor, markClassName)*]
         while self.next_token_ == "<":
             anchor = self.parse_anchor_()
@@ -201,6 +201,9 @@ class Parser(object):
             self.expect_keyword_("mark")
             markClass = self.expect_markClass_reference_()
             anchorMarks.append((anchor, markClass))
+            if marked is not None and self.next_token_ == "'":
+                self.expect_symbol_("'")
+                marked.append(markClass)
         return anchorMarks
 
     def parse_anchordef_(self):
@@ -831,9 +834,19 @@ class Parser(object):
                 location,
             )
         base = self.parse_glyphclass_(accept_glyphname=True)
-        marks = self.parse_anchor_marks_()
+        marked = []
+        marks = self.parse_anchor_marks_(marked)
+        if not marked:
+            self.expect_symbol_(";")
+            return self.ast.MarkBasePosStatement(base, marks, location=location)
+
+        suffix = []
+        while self.next_token_ != ";":
+            suffix.append(self.parse_glyphclass_(accept_glyphname=True))
         self.expect_symbol_(";")
-        return self.ast.MarkBasePosStatement(base, marks, location=location)
+        return self.ast.MarkBasePosStatement(
+            base, marks, location=location, marked=marked, suffix=suffix
+        )
 
     def parse_position_ligature_(self, enumerated, vertical):
         location = self.cur_token_location_
