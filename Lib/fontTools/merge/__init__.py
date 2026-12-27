@@ -31,6 +31,8 @@ from fontTools.merge.options import Options
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
 import fontTools.merge.tables
 from fontTools.misc.loggingTools import Timer
+from fontTools.misc.roundTools import otRound
+from copy import deepcopy
 from functools import reduce
 from io import BytesIO
 import sys
@@ -62,6 +64,16 @@ def _fontHasUpperTables(font):
             ("GPOS", 0x00010002),
         )
     )
+
+
+def _setMissingGlyphBounds(glyf):
+    # A new composite needs bounds, but recalcBounds would also change its
+    # components' stored bounds.
+    for glyph in glyf.glyphs.values():
+        if hasattr(glyph, "data") or hasattr(glyph, "xMin"):
+            continue
+        coords, _, _ = glyph.getCoordinates(glyf, round=otRound)
+        glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax = coords.calcIntBounds()
 
 
 class Merger(object):
@@ -125,6 +137,13 @@ class Merger(object):
         for index, font in enumerate(fontfiles):
             if isinstance(font, ttLib.TTFont):
                 stream = BytesIO()
+                # Copy the loaded tables without reopening the caller's input stream.
+                font = deepcopy(font, {id(font.reader): font.reader})
+                # Keep the original bounds for _preserveGlyphPositions.
+                for tag in ("glyf", "GLYF"):
+                    if font.isLoaded(tag):
+                        _setMissingGlyphBounds(font[tag])
+                        font.recalcBBoxes = False
                 font.save(stream)
                 fontfiles[index] = stream
 

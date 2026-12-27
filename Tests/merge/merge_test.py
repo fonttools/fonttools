@@ -863,7 +863,8 @@ def test_merge_preserves_upper_input_family_below_glyph_limit():
     assert "maxp" not in merged
 
 
-def test_merge_preserves_glyph_positions():
+@pytest.mark.parametrize("source", ["file", "decompiled", "new_composite"])
+def test_merge_preserves_glyph_positions(source):
     # Some icon font generators write a loose bounding box and side bearings that
     # match it, which renders the same as a tight one.
     font = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 3), recalcBBoxes=False)
@@ -888,7 +889,24 @@ def test_merge_preserves_glyph_positions():
         fb.setupVerticalMetrics({name: (1000, 80) for name in f.getGlyphOrder()})
         fb.setupVerticalHeader()
 
-    merged = _merge_and_recompile([_compile(font), _compile(other)])
+    font = _compile(font)
+    if source != "file":
+        font = ttLib.TTFont(font)
+        font.ensureDecompiled()
+        font["head"].modified = 0
+        if source == "new_composite":
+            # A newly drawn composite has no bounds of its own.
+            pen = TTGlyphPen(font["glyf"])
+            pen.addComponent(simple, (1, 0, 0, 1, 50, 0))
+            font["glyf"][composite] = pen.glyph()
+            font["hmtx"][composite] = (500, 150)
+            font["vmtx"][composite] = (1000, 180)
+
+    merged = _merge_and_recompile([font, _compile(other)])
+    if source != "file":
+        assert (font["glyf"][simple].xMin, font["glyf"][simple].yMax) == (0, 700)
+        assert font["head"].modified == 0
+        assert font.recalcBBoxes
     glyf, hmtx, vmtx = merged["glyf"], merged["hmtx"], merged["vmtx"]
     assert (glyf[simple].xMin, glyf[simple].yMax) == (100, 600)
     assert (hmtx[simple], vmtx[simple]) == ((500, 100), (1000, 180))
