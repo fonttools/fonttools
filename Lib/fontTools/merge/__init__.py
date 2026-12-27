@@ -36,6 +36,8 @@ from fontTools.merge.variations import checkVariationAxes, mergeLayoutVarStore
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
 import fontTools.merge.tables
 from fontTools.misc.loggingTools import Timer
+from fontTools.misc.roundTools import otRound
+from copy import deepcopy
 from functools import reduce
 from io import BytesIO
 import sys
@@ -67,6 +69,16 @@ def _fontHasUpperTables(font):
             ("GPOS", 0x00010002),
         )
     )
+
+
+def _setMissingGlyphBounds(glyf):
+    # A new composite needs bounds, but recalcBounds would also change its
+    # components' stored bounds.
+    for glyph in glyf.glyphs.values():
+        if hasattr(glyph, "data") or hasattr(glyph, "xMin"):
+            continue
+        coords, _, _ = glyph.getCoordinates(glyf, round=otRound)
+        glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax = coords.calcIntBounds()
 
 
 class Merger(object):
@@ -139,6 +151,13 @@ class Merger(object):
         for index, font in enumerate(fontfiles):
             if isinstance(font, ttLib.TTFont):
                 stream = BytesIO()
+                # Copy the loaded tables without reopening the caller's input stream.
+                font = deepcopy(font, {id(font.reader): font.reader})
+                # Keep the original bounds for _preserveGlyphPositions.
+                for tag in ("glyf", "GLYF"):
+                    if font.isLoaded(tag):
+                        _setMissingGlyphBounds(font[tag])
+                        font.recalcBBoxes = False
                 font.save(stream)
                 fontfiles[index] = stream
 
@@ -258,6 +277,35 @@ class Merger(object):
         if "GDEF" not in self.options.drop_tables:
             self._layoutVarStore = mergeLayoutVarStore(font, self._layoutVarStore)
         layoutPreMerge(font)
+        self._preserveGlyphPositions(font)
+
+    def _preserveGlyphPositions(self, font):
+        # Glyphs are positioned by their side bearings relative to the bounding box
+        # in the glyph header. Bounding boxes are recalculated when the merged font
+        # is saved, so if the original ones were not tight, adjust the side bearings
+        # by the same amount. Otherwise the outlines would shift.
+        glyf = font.get("GLYF") or font.get("glyf")
+        if glyf is None:
+            return
+        hmtx = font.get("HMTX") or font.get("hmtx")
+        vmtx = font.get("VMTX") or font.get("vmtx")
+        # Recalculating a composite also recalculates its components, so collect all
+        # the original bounds first.
+        bounds = {
+            glyphName: (glyf[glyphName].xMin, glyf[glyphName].yMax)
+            for glyphName in font.getGlyphOrder()
+            if glyf[glyphName].numberOfContours != 0
+        }
+        boundsDone = set()
+        for glyphName, (xMin, yMax) in bounds.items():
+            glyph = glyf[glyphName]
+            glyph.recalcBounds(glyf, boundsDone=boundsDone)
+            if hmtx is not None and glyph.xMin != xMin:
+                advance, lsb = hmtx[glyphName]
+                hmtx[glyphName] = (advance, lsb + glyph.xMin - xMin)
+            if vmtx is not None and glyph.yMax != yMax:
+                advance, tsb = vmtx[glyphName]
+                vmtx[glyphName] = (advance, tsb + yMax - glyph.yMax)
 
     def _postMerge(self, font):
         layoutPostMerge(font)

@@ -1,6 +1,7 @@
 import io
 import itertools
 from fontTools import ttLib
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph
 from fontTools.ttLib.beyond64k import upper_tables
 from fontTools.fontBuilder import FontBuilder
@@ -1200,6 +1201,57 @@ def test_merge_preserves_upper_input_family_below_glyph_limit():
     assert "glyf" not in merged
     assert "MAXP" in merged
     assert "maxp" not in merged
+
+
+@pytest.mark.parametrize("source", ["file", "decompiled", "new_composite"])
+def test_merge_preserves_glyph_positions(source):
+    # Some icon font generators write a loose bounding box and side bearings that
+    # match it, which renders the same as a tight one.
+    font = ttLib.TTFont(_make_fontfile_with_glyphs(0xE000, 3), recalcBBoxes=False)
+    composite, simple = font.getGlyphOrder()[1:]
+    glyf = font["glyf"]
+    pen = TTGlyphPen(None)
+    pen.moveTo((100, 200))
+    pen.lineTo((100, 600))
+    pen.lineTo((400, 600))
+    pen.closePath()
+    glyf[simple] = pen.glyph()
+    pen = TTGlyphPen(glyf)
+    pen.addComponent(simple, (1, 0, 0, 1, 50, 0))
+    glyf[composite] = pen.glyph()
+    for name in (simple, composite):
+        glyph = glyf[name]
+        glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax = 0, 0, 500, 700
+        font["hmtx"][name] = (500, 0)
+    other = ttLib.TTFont(_make_fontfile_with_glyphs(0xE100, 2))
+    for f in (font, other):
+        fb = FontBuilder(font=f)
+        fb.setupVerticalMetrics({name: (1000, 80) for name in f.getGlyphOrder()})
+        fb.setupVerticalHeader()
+
+    font = _compile(font)
+    if source != "file":
+        font = ttLib.TTFont(font)
+        font.ensureDecompiled()
+        font["head"].modified = 0
+        if source == "new_composite":
+            # A newly drawn composite has no bounds of its own.
+            pen = TTGlyphPen(font["glyf"])
+            pen.addComponent(simple, (1, 0, 0, 1, 50, 0))
+            font["glyf"][composite] = pen.glyph()
+            font["hmtx"][composite] = (500, 150)
+            font["vmtx"][composite] = (1000, 180)
+
+    merged = _merge_and_recompile([font, _compile(other)])
+    if source != "file":
+        assert (font["glyf"][simple].xMin, font["glyf"][simple].yMax) == (0, 700)
+        assert font["head"].modified == 0
+        assert font.recalcBBoxes
+    glyf, hmtx, vmtx = merged["glyf"], merged["hmtx"], merged["vmtx"]
+    assert (glyf[simple].xMin, glyf[simple].yMax) == (100, 600)
+    assert (hmtx[simple], vmtx[simple]) == ((500, 100), (1000, 180))
+    assert (glyf[composite].xMin, glyf[composite].yMax) == (150, 600)
+    assert (hmtx[composite], vmtx[composite]) == ((500, 150), (1000, 180))
 
 
 def _make_fontfile_with_MATH(glyphs, **kwargs):
