@@ -350,8 +350,31 @@ class TestCu2QuMultiPen(unittest.TestCase):
         assert len(pens[1].value) == 6
 
         for op0, op1 in zip(pens[0].value, pens[1].value):
-            assert op0[0] == op0[0]
+            assert op0[0] == op1[0]
             assert op0[0] != "curveTo"
+
+    def test_mixed_curves(self):
+        pens = [RecordingPen(), RecordingPen()]
+        pen = Cu2QuMultiPen(pens, 0.1, all_quadratic=False)
+        pen.moveTo([((0, 0),), ((0, 0),)])
+        # Only the first master fits a single quadratic. Keep both cubics.
+        pen.curveTo([((2, 2), (4, 2), (6, 0)), ((0, 1), (2, 1), (2, 0))])
+        # Both fit from their respective new starting points.
+        pen.curveTo([((8, 2), (10, 2), (12, 0)), ((4, 4), (6, 4), (8, 0))])
+        pen.closePath()
+
+        assert pens[0].value == [
+            ("moveTo", ((0, 0),)),
+            ("curveTo", ((2, 2), (4, 2), (6, 0))),
+            ("qCurveTo", ((9, 3), (12, 0))),
+            ("closePath", ()),
+        ]
+        assert pens[1].value == [
+            ("moveTo", ((0, 0),)),
+            ("curveTo", ((0, 1), (2, 1), (2, 0))),
+            ("qCurveTo", ((5, 6), (8, 0))),
+            ("closePath", ()),
+        ]
 
 
 class TestAllQuadraticFalse(unittest.TestCase):

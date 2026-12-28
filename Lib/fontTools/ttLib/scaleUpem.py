@@ -12,6 +12,7 @@ from fontTools.cffLib import VarStoreData
 import fontTools.cffLib.specializer as cffSpecializer
 from fontTools.varLib import builder  # for VarData.calculateNumShorts
 from fontTools.varLib import removeTTHinting
+from fontTools.varLib.instancer import cff as instancerCff
 from fontTools.misc.fixedTools import otRound
 from fontTools.varLib.multiVarStore import OnlineMultiVarStoreBuilder
 from fontTools.misc.vector import Vector
@@ -304,16 +305,38 @@ def visit(visitor, obj, attr, cff):
             c, _ = cs.getItemAndSelector(g)
             privates.add(c.private)
 
-            commands = cffSpecializer.programToCommands(
-                c.program,
-                getNumRegions=getNumRegions,
-                vsIndex=getattr(c.private, "vsindex", 0),
+            vsIndex = getattr(c.private, "vsindex", 0)
+            commands = cffSpecializer.generalizeCommands(
+                cffSpecializer.programToCommands(
+                    c.program, getNumRegions=getNumRegions, vsIndex=vsIndex
+                ),
+                vsIndex=vsIndex,
+            )
+            # Round positions rather than relative operands, so that rounding
+            # errors do not accumulate along the outline.
+            absolute = (
+                instancerCff.convertToAbsoluteCoordinates(
+                    commands, vsIndex, getNumRegions or (lambda vsIndex: 0)
+                )
+                is None
             )
             for op, args in commands:
                 if op == "vsindex":
                     continue
-                _cff_scale(visitor, args)
-            c.program[:] = cffSpecializer.commandsToProgram(commands)
+                if op == "flex":
+                    # The flex depth is in device pixels, not font units.
+                    fd = args.pop()
+                    _cff_scale(visitor, args)
+                    args.append(fd)
+                else:
+                    _cff_scale(visitor, args)
+            if absolute:
+                instancerCff.convertToRelativeCoordinates(commands)
+            c.program[:] = cffSpecializer.commandsToProgram(
+                cffSpecializer.specializeCommands(
+                    commands, generalizeFirst=False, preserveTopology=True
+                )
+            )
 
         # Annoying business of scaling numbers that do not matter whatsoever
 

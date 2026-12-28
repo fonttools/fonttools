@@ -65,15 +65,33 @@ def mergeFeatureLists(lst):
     return ret
 
 
+def mergeRequiredFeatures(lst):
+    if not lst:
+        return 0xFFFF
+    if len(lst) == 1:
+        return lst[0]
+    # A LangSys can only have one required feature. Its tag can change when shapers
+    # apply it, so only combine the lookups of features with the same tag.
+    tags = [f.FeatureTag for f in lst]
+    if any(tag != tags[0] for tag in tags[1:]):
+        raise ValueError(
+            "Cannot merge fonts with different required features for the same "
+            "script and language: %s" % tags
+        )
+    self = otTables.FeatureRecord()
+    self.FeatureTag = tags[0]
+    self.Feature = mergeFeatures([f.Feature for f in lst])
+    return self
+
+
 def mergeLangSyses(lst):
     assert lst
 
-    # TODO Support merging ReqFeatureIndex
-    assert all(l.ReqFeatureIndex == 0xFFFF for l in lst)
-
     self = otTables.LangSys()
     self.LookupOrder = None
-    self.ReqFeatureIndex = 0xFFFF
+    self.ReqFeatureIndex = mergeRequiredFeatures(
+        [l.ReqFeatureIndex for l in lst if l.ReqFeatureIndex != 0xFFFF]
+    )
     self.FeatureIndex = mergeFeatureLists(
         [l.FeatureIndex for l in lst if l.FeatureIndex]
     )
@@ -134,14 +152,6 @@ otTables.ScriptList.mergeMap = {
     "ScriptCount": lambda lst: None,  # TODO
     "ScriptRecord": mergeScriptRecords,
 }
-otTables.BaseScriptList.mergeMap = {
-    "BaseScriptCount": lambda lst: None,  # TODO
-    # TODO: Merge duplicate entries
-    "BaseScriptRecord": lambda lst: sorted(
-        sumLists(lst), key=lambda s: s.BaseScriptTag
-    ),
-}
-
 otTables.FeatureList.mergeMap = {
     "FeatureCount": sum,
     "FeatureRecord": lambda lst: sorted(sumLists(lst), key=lambda s: s.FeatureTag),
@@ -182,16 +192,6 @@ otTables.MarkGlyphSetsDef.mergeMap = {
     "Coverage": sumLists,
 }
 
-otTables.Axis.mergeMap = {
-    "*": mergeObjects,
-}
-
-# XXX Fix BASE table merging
-otTables.BaseTagList.mergeMap = {
-    "BaseTagCount": sum,
-    "BaselineTag": sumLists,
-}
-
 otTables.MathConstants.mergeMap = {
     "*": first,
 }
@@ -229,19 +229,15 @@ otTables.MathVariants.mergeMap = {
 }
 
 otTables.GDEF.mergeMap = otTables.GSUB.mergeMap = otTables.GPOS.mergeMap = (
-    otTables.BASE.mergeMap
-) = otTables.JSTF.mergeMap = otTables.MATH.mergeMap = {
+    otTables.JSTF.mergeMap
+) = otTables.MATH.mergeMap = {
     "*": mergeObjects,
     "Version": max,
 }
 
 ttLib.getTableClass("GDEF").mergeMap = ttLib.getTableClass("GSUB").mergeMap = (
     ttLib.getTableClass("GPOS").mergeMap
-) = ttLib.getTableClass("BASE").mergeMap = ttLib.getTableClass(
-    "JSTF"
-).mergeMap = ttLib.getTableClass(
-    "MATH"
-).mergeMap = {
+) = ttLib.getTableClass("JSTF").mergeMap = ttLib.getTableClass("MATH").mergeMap = {
     "tableTag": onlyExisting(equal),  # XXX clean me up
     "table": mergeObjects,
 }

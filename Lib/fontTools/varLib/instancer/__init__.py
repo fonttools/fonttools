@@ -107,7 +107,7 @@ from fontTools.misc.fixedTools import (
 from fontTools.varLib.models import normalizeValue, piecewiseLinearMap, VariationModel
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
-from fontTools.ttLib.tables import _g_l_y_f
+from fontTools.ttLib.tables import _g_l_y_f, otTables
 from fontTools import varLib
 
 # we import the `subset` module because we use the `prune_lookups` method on the GSUB
@@ -792,7 +792,14 @@ def instantiateCFF2(
                 commands = specializeCommands(commands, generalizeFirst=not generalize)
         charStringData.append((cs, commands, absolute))
 
-    def storeBlendsToVarStore(arg):
+    from array import array
+
+    # Within a vsindex, equal delta rows get the same adjustment regardless
+    # of the blend's default value. Keep the row numbers in encounter order
+    # so we can drop the lookup tables before instancing the VarStore.
+    rowIndices = [array("I") for _ in varStore.VarData]
+
+    def storeBlendsToVarStore(arg, cache=None):
         if not isinstance(arg, list):
             return
 
@@ -803,12 +810,17 @@ def instantiateCFF2(
         assert (len(arg) - 1) % count == 0
         nRegions = (len(arg) - 1) // count - 1
         assert nRegions == getNumRegions(vsindex)
+        varData = varStore.VarData[vsindex]
         for i in range(count, len(arg) - 1, nRegions):
-            deltas = arg[i : i + nRegions]
+            deltas = tuple(arg[i : i + nRegions])
             assert len(deltas) == nRegions
-            varData = varStore.VarData[vsindex]
-            varData.Item.append(deltas)
-            varData.ItemCount += 1
+            minor = varData.ItemCount
+            if cache is not None:
+                minor = cache[vsindex].setdefault(deltas, minor)
+            rowIndices[vsindex].append(minor)
+            if minor == varData.ItemCount:
+                varData.Item.append(deltas)
+                varData.ItemCount += 1
 
     def fetchBlendsFromVarStore(arg, *, round=round, roundDeltas=otRound):
         if not isinstance(arg, list):
@@ -826,8 +838,7 @@ def instantiateCFF2(
             defaultValue = arg[i]
 
             major = vsindex
-            minor = varDataCursor[major]
-            varDataCursor[major] += 1
+            minor = next(varDataCursor[major])
 
             defaultValue += round(defaultDeltas[major][minor])
             newDefaults.append(defaultValue)
@@ -848,6 +859,7 @@ def instantiateCFF2(
         assert varData.ItemCount == 0
 
     # Add charstring blend lists to VarStore so we can instantiate them
+    cache = [{} for _ in varStore.VarData]
     for cs, commands, _ in charStringData:
         vsindex = getattr(cs.private, "vsindex", 0)
         for command in commands:
@@ -855,9 +867,11 @@ def instantiateCFF2(
                 vsindex = command[1][0]
                 continue
             for arg in command[1]:
-                storeBlendsToVarStore(arg)
+                storeBlendsToVarStore(arg, cache)
+    del cache
 
-    # Add private blend lists to VarStore so we can instantiate values
+    # Keep Private DICT rows separate: integer and real operands can
+    # compare equal but have different encodings.
     for private in privateDicts:
         vsindex = getattr(private, "vsindex", 0)
         for opcode, name, arg_type, default, converter in privateDictOperators2:
@@ -895,7 +909,7 @@ def instantiateCFF2(
         )
 
     # Read back new charstring blends from the instantiated VarStore
-    varDataCursor = [0] * len(varStore.VarData)
+    varDataCursor = [iter(indices) for indices in rowIndices]
     for cs, commands, absolute in charStringData:
         vsindex = getattr(cs.private, "vsindex", 0)
         roundDefaultDelta = noRound if absolute else round
@@ -961,10 +975,7 @@ def instantiateCFF2(
 
     # Empty out the VarStore
     for i, varData in enumerate(varStore.VarData):
-        assert varDataCursor[i] == varData.ItemCount, (
-            varDataCursor[i],
-            varData.ItemCount,
-        )
+        assert next(varDataCursor[i], None) is None
         varData.Item = []
         varData.ItemCount = 0
 
@@ -1559,7 +1570,10 @@ def _instantiateBASE(varfont, axisLimits):
     defaultDeltas = instantiateItemVariationStore(varStore, fvarAxes, axisLimits)
 
     merger = MutatorMerger(
-        varfont, defaultDeltas, deleteVariations=(not varStore.VarRegionList.Region)
+        varfont,
+        # a missing delta set contributes zero, see instantiateOTL
+        collections.defaultdict(int, defaultDeltas),
+        deleteVariations=(not varStore.VarRegionList.Region),
     )
     merger.mergeTables(varfont, [varfont], ["BASE"])
 
@@ -1607,8 +1621,12 @@ def instantiateOTL(varfont, axisLimits):
     # Specifically, it adds default deltas to GPOS Anchors/ValueRecords and GDEF
     # LigatureCarets and MATH values, and optionally deletes VariationIndex tables
     # if the VarStore is fully instanced.
+    # A Device table may point to a delta set that the VarStore lacks, as many do
+    # in Segoe UI Variable. It contributes zero, as in VarStoreInstancer.
     merger = MutatorMerger(
-        varfont, defaultDeltas, deleteVariations=(not varStore.VarRegionList.Region)
+        varfont,
+        collections.defaultdict(int, defaultDeltas),
+        deleteVariations=(not varStore.VarRegionList.Region),
     )
     merger.mergeTables(varfont, [varfont], ["GDEF", "GPOS", "MATH", "JSTF"])
 
@@ -2792,6 +2810,7 @@ def instantiateVariableFont(
     *,
     downgradeCFF2=False,
     static=False,
+    useAvar2=False,
 ):
     """Instantiate variable font, either fully or partially.
 
@@ -2837,6 +2856,10 @@ def instantiateVariableFont(
             overlaps but CFF2 does.
         static (bool): if True, generate a full instance (static font) instead of a partial
             instance (variable font).
+        useAvar2 (bool): use avar version 2 for partial instancing even when
+            the font has no avar table or uses version 1. This avoids rounding
+            variation deltas when restricting axis ranges. The result requires
+            a renderer that supports avar version 2.
     """
     # 'overlap' used to be bool and is now enum; for backward compat keep accepting bool
     overlap = OverlapMode(int(overlap))
@@ -2898,19 +2921,26 @@ def instantiateVariableFont(
         log.info("Updating name table")
         names.updateNameTable(varfont, axisLimits)
 
-    # Detect avar2 partial instancing: avar version 2, and not all fvar axes
-    # are pinned. In this mode, variation tables (gvar, HVAR, etc.) are kept
-    # in the old final-coordinate space, and the avar v2 offset compensation
-    # ensures the correct old-space final coordinates are produced. A version
-    # 2 font is never downgraded to v1 — even with a NULL/empty VarStore, the
-    # avar2 path applies (offset compensation creates rows on demand).
-    _isAvar2PartialInstancing = (
-        "avar" in varfont
-        and getattr(varfont["avar"], "majorVersion", 1) >= 2
-        and not set(axisLimits.pinnedLocation()).issuperset(
-            a.axisTag for a in varfont["fvar"].axes
-        )
+    isPartial = not set(axisLimits.pinnedLocation()).issuperset(
+        a.axisTag for a in varfont["fvar"].axes
     )
+    avar = varfont.get("avar")
+    if useAvar2 and axisLimits and isPartial and getattr(avar, "majorVersion", 1) < 2:
+        # Keep the v1 segment maps. The usual avar2 offset compensation
+        # creates delta rows on demand, starting from an empty store.
+        if avar is None:
+            avar = varfont["avar"] = newTable("avar")
+            avar.segments = {
+                a.axisTag: {-1.0: -1.0, 0.0: 0.0, 1.0: 1.0}
+                for a in varfont["fvar"].axes
+            }
+        avar.majorVersion = 2
+        avar.table = otTables.avar()
+        avar.table.VarIdxMap = avar.table.VarStore = None
+
+    # An avar2 font always takes this path for partial instancing, even
+    # with a NULL VarStore. Keep variation data in the old coordinate space.
+    _isAvar2PartialInstancing = isPartial and getattr(avar, "majorVersion", 1) >= 2
 
     if _isAvar2PartialInstancing:
         log.info(
@@ -3153,6 +3183,11 @@ def parseArgs(args):
         help="Make a static font: pin unspecified axes to their default location.",
     )
     parser.add_argument(
+        "--use-avar2",
+        action="store_true",
+        help="Use avar version 2 for partial instancing to avoid rounding variation deltas.",
+    )
+    parser.add_argument(
         "--no-optimize",
         dest="optimize",
         action="store_false",
@@ -3265,6 +3300,7 @@ def main(args=None):
         updateFontNames=options.update_name_table,
         downgradeCFF2=options.downgrade_cff2,
         static=options.static,
+        useAvar2=options.use_avar2,
     )
 
     suffix = "-instance" if isFullInstance else "-partial"

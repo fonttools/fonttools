@@ -1,4 +1,5 @@
 from array import array
+from fontTools.misc.roundTools import otRound
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.beyond64k import upper_tables
 from fontTools.ttLib.tables import ttProgram
@@ -143,6 +144,40 @@ def test_scale_upem_preserves_condition_variations(wrapper_format, delta):
         ]
         assert (deltas[0] if deltas else 0) == (value[0] if value else 0)
         assert_scaled_outlines(expected, record_varc_outlines(font, loc))
+
+
+def test_scale_upem_cff_rounding_does_not_accumulate():
+    font = _build_cff_font_without_font_matrix()
+    charString = font["CFF "].cff.topDictIndex[0].CharStrings["A"]
+    # Ten steps of 10 units, each of which scales to 20.48.
+    charString.decompile()
+    charString.program = [100, 0, "rmoveto"] + [10, 10, "rlineto"] * 10 + ["endchar"]
+
+    scale_upem(font, 2048)
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(BytesIO(data.getvalue()))
+
+    pen = RecordingPen()
+    font.getGlyphSet()["A"].draw(pen)
+    points = [args[0] for _, args in pen.value if args]
+    assert points == [
+        (otRound((100 + 10 * i) * 2.048), otRound(10 * i * 2.048)) for i in range(11)
+    ]
+
+
+def test_scale_upem_keeps_cff_flex_depth():
+    font = _build_cff_font_without_font_matrix()
+    charString = font["CFF "].cff.topDictIndex[0].CharStrings["A"]
+    charString.decompile()
+    curves = [10, 1, 20, 2, 30, 3, 30, -3, 20, -2, 10, 4]
+    charString.program = [100, 10, "rmoveto", *curves, 30, "flex", "endchar"]
+
+    scale_upem(font, 2000)
+
+    # The flex depth is in hundredths of a device pixel.
+    program = font["CFF "].cff.topDictIndex[0].CharStrings["A"].program
+    assert program[3:] == [2 * v for v in curves] + [30, "flex", "endchar"]
 
 
 def _build_cff_font_without_font_matrix():

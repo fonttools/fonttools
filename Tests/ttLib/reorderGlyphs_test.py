@@ -387,3 +387,20 @@ def test_reorder_glyphs_implicit_advance_mapping(tag, mapping):
         return items[index][0]
 
     assert {name: delta(name) for name in order} == dict(zip(order, deltas))
+
+
+def test_reorder_svg_not_supported():
+    order = [".notdef", "a", "b"]
+    fb = FontBuilder(1000)
+    fb.setupGlyphOrder(order)
+    fb.setupPost()
+    docs = [('<svg xmlns="http://www.w3.org/2000/svg" id="glyph1"/>', 1, 1)]
+    fb.font["SVG "] = newTable("SVG ")
+    fb.font["SVG "].docList = list(docs)
+
+    reorderGlyphs(fb.font, order)  # nothing moves
+    with pytest.raises(NotImplementedError, match="'SVG ' table"):
+        reorderGlyphs(fb.font, [".notdef", "b", "a"])
+
+    assert fb.font.getGlyphOrder() == order
+    assert fb.font["SVG "].docList == docs

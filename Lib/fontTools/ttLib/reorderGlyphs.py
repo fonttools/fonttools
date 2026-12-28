@@ -293,6 +293,13 @@ def reorderGlyphs(font: ttLib.TTFont, new_glyph_order: List[str]):
             f"* only in old: {set(old_glyph_order) - set(new_glyph_order)}"
         )
 
+    if "SVG " in font and list(new_glyph_order) != old_glyph_order:
+        raise NotImplementedError(
+            "Reordering the glyphs of a font with an 'SVG ' table is not supported, "
+            "because its documents contain glyph IDs. Delete the table first, and "
+            "rebuild it for the new glyph order if needed"
+        )
+
     # Changing the order of glyphs in a TTFont requires that all tables that use
     # glyph indexes have been fully.
     # Cf. https://github.com/fonttools/fonttools/issues/2060
