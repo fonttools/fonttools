@@ -306,6 +306,27 @@ class CffLibTest(DataFilesHandler):
         assert len(subrs) == 1
         assert _drawGlyphs(font) == expected
 
+    def test_charset_range_starting_with_notdef_cid(self):
+        # Some CID-keyed fonts list CID 0 (.notdef) as the first entry of
+        # the first charset range, although .notdef is already at index 0.
+        from fontTools.cffLib import parseCharset
+
+        packNLeft = {1: lambda n: bytes([n]), 2: lambda n: n.to_bytes(2, "big")}
+        for fmt, pack in packNLeft.items():
+            with self.subTest(fmt=fmt):
+                # range 0..3 with numGlyphs=4: skip CID 0, keep CIDs 1..3
+                data = BytesIO(b"\x00\x00" + pack(3))
+                charset = parseCharset(4, data, [], True, fmt)
+                self.assertEqual(
+                    charset, [".notdef", "cid00001", "cid00002", "cid00003"]
+                )
+                # range 1..3 with numGlyphs=4: unchanged behavior
+                data = BytesIO(b"\x00\x01" + pack(2))
+                charset = parseCharset(4, data, [], True, fmt)
+                self.assertEqual(
+                    charset, [".notdef", "cid00001", "cid00002", "cid00003"]
+                )
+
 
 class CFFToCFF2Test(DataFilesHandler):
     def test_conversion_without_glyph_names_in_post(self):
