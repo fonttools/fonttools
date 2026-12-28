@@ -100,3 +100,74 @@ def test_el_to_path(svg_xml, expected_path, expected_transform):
         expected_transforms = []
     assert pb.paths == expected_paths
     assert pb.transforms == expected_transforms
+
+
+@pytest.mark.parametrize(
+    "raw_value, expected",
+    [
+        ("matrix(1 2 3 4 5 6)", (1, 2, 3, 4, 5, 6)),
+        ("matrix(1,2,3,4,5,6)", (1, 2, 3, 4, 5, 6)),
+        ("translate(10)", (1, 0, 0, 1, 10, 0)),
+        ("translate(10, -20)", (1, 0, 0, 1, 10, -20)),
+        ("translate(10-20)", (1, 0, 0, 1, 10, -20)),
+        ("translate(1.5.5)", (1, 0, 0, 1, 1.5, 0.5)),
+        ("translate( 1 ,2 )", (1, 0, 0, 1, 1, 2)),
+        ("scale(2)", (2, 0, 0, 2, 0, 0)),
+        ("scale(2 3)", (2, 0, 0, 3, 0, 0)),
+        ("scale(.5e1)", (5, 0, 0, 5, 0, 0)),
+        ("rotate(90)", (0, 1, -1, 0, 0, 0)),
+        # rotate about (10, 0): translate(10, 0) rotate(90) translate(-10, 0)
+        ("rotate(90 10 0)", (0, 1, -1, 0, 10, -10)),
+        ("skewX(45)", (1, 0, 1, 1, 0, 0)),
+        ("skewY(45)", (1, 1, 0, 1, 0, 0)),
+        # the rightmost function is applied first: scale, then translate
+        ("translate(10 20) scale(2)", (2, 0, 0, 2, 10, 20)),
+        ("scale(2) translate(10 20)", (2, 0, 0, 2, 20, 40)),
+        ("  scale(2) , translate( 10 , 20 )  ", (2, 0, 0, 2, 20, 40)),
+        ("", (1, 0, 0, 1, 0, 0)),
+    ],
+)
+def test_transform(raw_value, expected):
+    result = shapes._transform(raw_value)
+    assert result == pytest.approx(expected)
+    assert all(type(v) is float for v in result)
+
+
+@pytest.mark.parametrize(
+    "raw_value",
+    [
+        "matrix(1 2 3 4 5)",
+        "translate()",
+        "translate(1 2 3)",
+        "rotate(1 2)",
+        "skewX(1 2)",
+        "perspective(1)",
+        "scale(2) garbage",
+        # anything other than numbers and separators in the arguments
+        "translate(1px,2)",
+        "translate(a1 b2)",
+        "translate(1,,2)",
+        "translate(1,2,)",
+        "translate(,1)",
+        "scale(1e)",
+        "scale(2e)",
+        "matrix(1 0 0 1 10% 20%)",
+        # a comma must separate two functions, not end the list
+        "translate(1),",
+        "translate(1) , ",
+    ],
+)
+def test_transform_invalid(raw_value):
+    with pytest.raises(ValueError):
+        shapes._transform(raw_value)
+
+
+def test_el_to_path_transform_list():
+    pb = shapes.PathBuilder()
+    pb.add_path_from_element(
+        etree.fromstring(
+            "<rect x='0' y='0' width='1' height='1' "
+            "transform='translate(10 20) rotate(90)'/>"
+        )
+    )
+    assert pb.transforms[0] == pytest.approx((0, 1, -1, 0, 10, 20))
