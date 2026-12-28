@@ -1632,6 +1632,11 @@ def parseCharset(numGlyphs, file, strings, isCID, fmt):
     while count < numGlyphs:
         first = readCard16(file)
         nLeft = nLeftFunc(file)
+        if count == 1 and first == 0:
+            # Some fonts include the .notdef entry (SID/CID 0) in the first
+            # range; it is already at index 0 of the charset.
+            first += 1
+            nLeft -= 1
         if isCID:
             for CID in range(first, first + nLeft + 1):
                 charset.append("cid" + str(CID).zfill(5))
