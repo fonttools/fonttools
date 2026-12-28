@@ -15,12 +15,13 @@ from fontTools.pens.basePen import NullPen
 from fontTools.misc.loggingTools import Timer
 from fontTools.misc.cliTools import makeOutputFileName
 from fontTools.subset.util import _add_method, _uniq_sort
+from fontTools.subset._shaper_splits import SHAPER_SPLITS
 from fontTools.subset.cff import *
 from fontTools.subset.svg import *
 from fontTools.varLib import varStore, multiVarStore  # For monkey-patching
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._n_a_m_e import NameRecordVisitor, makeName
-from fontTools.unicodedata import mirrored
+from fontTools.unicodedata import mirrored, normalize
 import sys
 import struct
 import array
@@ -3204,7 +3205,7 @@ def prune_post_subset(self, font, options):
     return True
 
 
-def _cmap_add_bidi_mirroring(s):
+def _cmap_prepare_unicodes(s, cmaps):
     if s.options.bidi_closure:
         additional_unicodes = set()
         for u in s.unicodes_requested:
@@ -3213,21 +3214,60 @@ def _cmap_add_bidi_mirroring(s):
                 additional_unicodes.add(mirror_u)
         s.unicodes_requested.update(additional_unicodes)
 
-
-def _cmap_closure_unicodes(unicodes):
-    # HarfBuzz decomposes Thai and Lao SARA AM before glyph lookup (#615).
-    # Keep the components if present, but don't report them as missing
-    # unless they were explicitly requested.
+    # The same mappings must survive both glyph closure and cmap pruning.
+    # Unlike explicit requests, implicit components may be missing (#615).
+    unicodes = s.unicodes_requested
     components = set()
-    if 0x0E33 in unicodes:
-        components.update((0x0E4D, 0x0E32))
-    if 0x0EB3 in unicodes:
-        components.update((0x0ECD, 0x0EB2))
-    return unicodes if components.issubset(unicodes) else unicodes | components
+    syllables = set()
+    for u in unicodes:
+        if u in SHAPER_SPLITS:
+            components.update(SHAPER_SPLITS[u])
+        elif 0xAC00 <= u <= 0xD7A3:
+            syllables.add(u)
+    if syllables:
+        components.update(
+            _hangul_jamo(syllables, unicodes, cmaps, s.orig_glyph_order[0])
+        )
+    s.unicodes_to_retain = (
+        unicodes if components.issubset(unicodes) else unicodes | components
+    )
+
+
+def _hangul_jamo(syllables, unicodes, cmaps, notdef):
+    # See preprocess_text_hangul in HarfBuzz's hb-ot-shaper-hangul.cc.
+    # HarfBuzz can split a missing syllable, or an LV syllable followed by
+    # a trailing jamo. Subsetting has a set of characters, not their order.
+    mappings = [
+        [t.cmap for t in cmap.tables if t.isUnicode() and t.format not in (14, 15)]
+        for cmap in cmaps
+    ]
+
+    def always_covered(u):
+        # One subtable with the syllable must not hide a split in another.
+        # Either DMAP or its cmap fallback can guarantee coverage.
+        return any(
+            group and all(m.get(u, notdef) != notdef for m in group)
+            for group in mappings
+        )
+
+    def available(u):
+        return any(m.get(u, notdef) != notdef for group in mappings for m in group)
+
+    trailing = {u for u in unicodes if 0x11A8 <= u <= 0x11FF or 0xD7CB <= u <= 0xD7FB}
+    for u in syllables:
+        if always_covered(u):
+            if (u - 0xAC00) % 28 != 0 or not trailing:
+                continue
+            # No split if the original font always composes LV + T.
+            if all(t <= 0x11C2 and always_covered(u + t - 0x11A7) for t in trailing):
+                continue
+        jamo = [ord(c) for c in normalize("NFD", chr(u))]
+        if all(available(c) for c in jamo):
+            yield from jamo
 
 
 def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
-    unicodes = _cmap_closure_unicodes(s.unicodes_requested)
+    unicodes = s.unicodes_to_retain
     tables = [t for t in self.tables if t.isUnicode()]
     matched_unicodes = set()
     covered_unicodes = None
@@ -3285,7 +3325,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
 
 @_add_method(ttLib.getTableClass("cmap"))
 def closure_glyphs(self, s):
-    _cmap_add_bidi_mirroring(s)
+    _cmap_prepare_unicodes(s, [self])
     matched_unicodes, _, _ = _cmap_closure_glyphs(self, s)
 
     # Calculate unicodes_missing
@@ -3293,7 +3333,7 @@ def closure_glyphs(self, s):
 
 
 def _closure_glyphs_cmap_and_dmap(font, s):
-    _cmap_add_bidi_mirroring(s)
+    _cmap_prepare_unicodes(s, [font[tag] for tag in ("DMAP", "cmap") if tag in font])
 
     dmap_unicodes = set()
     dmap_uvs = set()
@@ -3335,8 +3375,8 @@ def prune_pre_subset(self, font, options):
 
 @_add_method(ttLib.getTableClass("cmap"))
 def subset_glyphs(self, s):
-    s.glyphs = None  # We use s.glyphs_requested and s.unicodes_requested only
-    unicodes = _cmap_closure_unicodes(s.unicodes_requested)
+    s.glyphs = None
+    unicodes = s.unicodes_to_retain
     is_cmap = self.tableTag == "cmap"
     excluded_unicodes = getattr(s, "unicodes_dmaped", ()) if is_cmap else ()
     excluded_uvs = getattr(s, "uvs_dmaped", ()) if is_cmap else ()
