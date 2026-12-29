@@ -229,6 +229,12 @@ class BaseTTXConverter(DefaultTable):
             return ok
 
         overflowRecord = e.value
+        # Only lookup overflows can be resolved by promotion or splitting.
+        if (
+            overflowRecord.tableType not in ("GSUB", "GPOS")
+            or overflowRecord.LookupListIndex is None
+        ):
+            return False
         log.info("Attempting to fix OTLOffsetOverflowError %s", e)
 
         if overflowRecord.itemName is None:
@@ -458,18 +464,14 @@ class OTTableWriter(object):
             if hasattr(item, "subWriter"):
                 if item.offsetSize == 4:
                     items[i] = packULong(item.subWriter.pos - pos)
-                elif item.offsetSize == 2:
+                elif item.offsetSize in (2, 3):
+                    offset = item.subWriter.pos - pos
                     try:
-                        items[i] = packUShort(item.subWriter.pos - pos)
-                    except struct.error:
-                        # provide data to fix overflow problem.
-                        overflowErrorRecord = self.getOverflowErrorRecord(
-                            item.subWriter
-                        )
-
-                        raise OTLOffsetOverflowError(overflowErrorRecord)
-                elif item.offsetSize == 3:
-                    items[i] = packUInt24(item.subWriter.pos - pos)
+                        items[i] = offset.to_bytes(item.offsetSize, "big")
+                    except OverflowError:
+                        raise OTLOffsetOverflowError(
+                            self.getOverflowErrorRecord(item.subWriter)
+                        ) from None
                 else:
                     raise ValueError(item.offsetSize)
 

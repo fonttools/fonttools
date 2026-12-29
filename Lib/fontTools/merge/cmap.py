@@ -55,20 +55,21 @@ def _glyphsAreSame(
 
 
 def computeMegaUvs(merger, uvsTables):
-    """Returns merged UVS mappings (cmap formats 14 and 15)."""
+    """Merge pairs of UVS subtables (format 14 or 15) and source cmaps."""
     uvsDict = {}
     cmap = merger.cmap
-    for table in uvsTables:
+    for table, sourceCmap in uvsTables:
         for variationSelector, uvsMapping in table.uvsDict.items():
-            if variationSelector not in uvsDict:
-                uvsDict[variationSelector] = {}
+            mappings = uvsDict.setdefault(variationSelector, {})
             for unicodeValue, glyphName in uvsMapping:
+                # A default UVS refers to the nominal glyph of its source font.
+                # It may need an explicit mapping if an earlier font won the base.
+                if glyphName is None:
+                    glyphName = sourceCmap.get(unicodeValue)
                 if cmap.get(unicodeValue) == glyphName:
-                    # this is a default variation
                     glyphName = None
-                    # prefer previous glyph id if both fonts defined UVS
-                if unicodeValue not in uvsDict[variationSelector]:
-                    uvsDict[variationSelector][unicodeValue] = glyphName
+                # Prefer the first font defining this sequence.
+                mappings.setdefault(unicodeValue, glyphName)
 
     for variationSelector in uvsDict:
         uvsDict[variationSelector] = [*uvsDict[variationSelector].items()]
@@ -141,7 +142,7 @@ def _flattenDmap(font):
 
 
 def computeMegaCmap(merger, cmapTables):
-    """Sets merger.cmap and merger.uvsDict."""
+    """Sets merger.cmap and merger.uvsDict. Return the source of each mapped glyph."""
 
     # For nominal Unicode mappings, only merge formats 4 and 12.
     # If there is a format 12 table for a font, ignore the format 4 table of it
@@ -167,14 +168,15 @@ def computeMegaCmap(merger, cmapTables):
                     subtable.platformID,
                     subtable.platEncID,
                 )
-        if format12 is not None:
-            chosenCmapTables.append((format12, fontIdx))
-        elif format4 is not None:
-            chosenCmapTables.append((format4, fontIdx))
+        nominal = format12 if format12 is not None else format4
+        if nominal is not None:
+            chosenCmapTables.append((nominal, fontIdx))
 
         uvsTable = _getUvsTable(table)
         if uvsTable is not None:
-            chosenUvsTables.append(uvsTable)
+            chosenUvsTables.append(
+                (uvsTable, nominal.cmap if nominal is not None else {})
+            )
 
     # Build the unicode mapping
     merger.cmap = cmap = {}
@@ -211,6 +213,7 @@ def computeMegaCmap(merger, cmapTables):
                     )
 
     merger.uvsDict = computeMegaUvs(merger, chosenUvsTables)
+    return fontIndexForGlyph
 
 
 def cmapPostMerge(font):

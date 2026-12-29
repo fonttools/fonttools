@@ -36,7 +36,9 @@ def _get_advance_metrics(font, axisTags, tableFields):
             assert len(phantoms) == 2
             phantoms[0] = phantoms[0][phantomIndex] if phantoms[0] is not None else 0
             phantoms[1] = phantoms[1][phantomIndex] if phantoms[1] is not None else 0
-            deltas.append(phantoms[1] - phantoms[0])
+            # Width is right minus left, height is top minus bottom.
+            delta = phantoms[1] - phantoms[0]
+            deltas.append(-delta if tableFields is VVAR_FIELDS else delta)
 
         vhAdvanceDeltasAndSupports[glyphName] = (deltas, supports)
 

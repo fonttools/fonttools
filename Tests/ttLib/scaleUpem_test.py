@@ -1,4 +1,5 @@
 from array import array
+from fontTools.misc.roundTools import otRound
 from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.beyond64k import upper_tables
 from fontTools.ttLib.tables import ttProgram
@@ -145,6 +146,40 @@ def test_scale_upem_preserves_condition_variations(wrapper_format, delta):
         assert_scaled_outlines(expected, record_varc_outlines(font, loc))
 
 
+def test_scale_upem_cff_rounding_does_not_accumulate():
+    font = _build_cff_font_without_font_matrix()
+    charString = font["CFF "].cff.topDictIndex[0].CharStrings["A"]
+    # Ten steps of 10 units, each of which scales to 20.48.
+    charString.decompile()
+    charString.program = [100, 0, "rmoveto"] + [10, 10, "rlineto"] * 10 + ["endchar"]
+
+    scale_upem(font, 2048)
+    data = BytesIO()
+    font.save(data)
+    font = TTFont(BytesIO(data.getvalue()))
+
+    pen = RecordingPen()
+    font.getGlyphSet()["A"].draw(pen)
+    points = [args[0] for _, args in pen.value if args]
+    assert points == [
+        (otRound((100 + 10 * i) * 2.048), otRound(10 * i * 2.048)) for i in range(11)
+    ]
+
+
+def test_scale_upem_keeps_cff_flex_depth():
+    font = _build_cff_font_without_font_matrix()
+    charString = font["CFF "].cff.topDictIndex[0].CharStrings["A"]
+    charString.decompile()
+    curves = [10, 1, 20, 2, 30, 3, 30, -3, 20, -2, 10, 4]
+    charString.program = [100, 10, "rmoveto", *curves, 30, "flex", "endchar"]
+
+    scale_upem(font, 2000)
+
+    # The flex depth is in hundredths of a device pixel.
+    program = font["CFF "].cff.topDictIndex[0].CharStrings["A"].program
+    assert program[3:] == [2 * v for v in curves] + [30, "flex", "endchar"]
+
+
 def _build_cff_font_without_font_matrix():
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.t2CharStringPen import T2CharStringPen
@@ -190,6 +225,40 @@ def test_scale_upem_cff_default_font_matrix():
     assert font["head"].unitsPerEm == 2000
     assert "FontMatrix" in topDict.rawDict
     assert topDict.FontMatrix == [0.0005, 0, 0, 0.0005, 0, 0]
+
+
+def test_scale_upem_cff2_blended_private_values():
+    font = TTFont()
+    font.importXML(
+        os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "varLib",
+            "data",
+            "master_ttx_varfont_otf",
+            "TestCFF2VF.ttx",
+        )
+    )
+    buf = BytesIO()
+    font.save(buf)
+
+    def private(font):
+        return font["CFF2"].cff.topDictIndex[0].FDArray[0].Private
+
+    original = private(TTFont(buf))
+    font = TTFont(buf)
+    scale_upem(font, font["head"].unitsPerEm * 2)
+    buf = BytesIO()
+    font.save(buf)
+    scaled = private(TTFont(buf))
+
+    # Every default value and every delta is a length in font units.
+    for name in ("BlueValues", "OtherBlues"):
+        assert getattr(scaled, name) == [
+            [2 * x for x in v] for v in getattr(original, name)
+        ]
+    for name in ("StdHW", "StdVW"):
+        assert getattr(scaled, name) == [2 * x for x in getattr(original, name)]
 
 
 def test_scale_upem_math():
@@ -458,3 +527,153 @@ def test_scale_upem_colrv1_saves(factor):
             assert paint.Transform.xx == paint.Transform.yy == scale
         paint = paint.Paint
     assert paint.Format == ot.PaintFormat.PaintGlyph
+
+
+@pytest.mark.parametrize("factor", [0.5, 2, 3])
+def test_scale_upem_colrv1_effective_transforms(factor):
+    from fontTools.fontBuilder import FontBuilder
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "A", "B", "layer"])
+    fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0)]])
+    gradient = {
+        "Format": ot.PaintFormat.PaintLinearGradient,
+        "ColorLine": {"ColorStop": [(0, 0), (1, 0)]},
+        "x0": 100,
+        "y0": 200,
+        "x1": 900,
+        "y1": 200,
+        "x2": 100,
+        "y2": 900,
+    }
+    fb.setupCOLR(
+        {
+            "A": (ot.PaintFormat.PaintGlyph, gradient, "layer"),
+            "B": (ot.PaintFormat.PaintColrGlyph, "A"),
+        }
+    )
+    font = fb.font
+    font["head"].unitsPerEm = 1000
+
+    scale_upem(font, int(1000 * factor))
+
+    records = font["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord
+    paints = {r.BaseGlyph: r.Paint for r in records}
+
+    def leaves(paint, scale=1):
+        if paint.Format == ot.PaintFormat.PaintScaleUniform:
+            yield from leaves(paint.Paint, scale * paint.scale)
+        elif paint.Format == ot.PaintFormat.PaintTransform:
+            yield from leaves(paint.Paint, scale * paint.Transform.xx)
+        elif paint.Format == ot.PaintFormat.PaintColrGlyph:
+            yield from leaves(paints[paint.Glyph], scale)
+        elif paint.Format == ot.PaintFormat.PaintGlyph:
+            yield paint.Format, scale
+            yield from leaves(paint.Paint, scale)
+        else:
+            yield paint.Format, scale
+
+    # The outlines are already in the new units, so must not be scaled again;
+    # the gradient coordinates are still in the old units, so must be.
+    for name in ("A", "B"):
+        assert list(leaves(paints[name])) == [
+            (ot.PaintFormat.PaintGlyph, 1),
+            (ot.PaintFormat.PaintLinearGradient, factor),
+        ]
+
+
+@pytest.mark.parametrize("useMap", [False, True])
+def test_scale_upem_colrv1_variation_deltas(useMap):
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.varLib import builder
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "A", "B", "layer"])
+    fb.setupCPAL([[(1.0, 0.0, 0.0, 1.0)]])
+    # Six rows for the gradient coordinates, then four for the clip box.
+    deltas = [100, 10, 200, 20, 30, 40, 50, 60, 70, 80]
+    rows = [[d] for d in deltas]
+    if not useMap:
+        # Appending four rows here would overflow the uint16 ItemCount.
+        rows.extend([[0]] * (0xFFFF - 3 - len(rows)))
+    store = builder.buildVarStore(
+        builder.buildVarRegionList([{"wght": (0, 1, 1)}], ["wght"]),
+        [builder.buildVarData([0], rows, optimize=False)],
+    )
+    # With a map, the solid paint's index is past its end, so uses the last entry.
+    solidBase = 12 if useMap else 9
+    varIndexMap = ot.DeltaSetIndexMap() if useMap else None
+    if useMap:
+        varIndexMap.mapping = list(range(len(deltas)))
+    gradient = {
+        "Format": ot.PaintFormat.PaintVarLinearGradient,
+        "ColorLine": {"ColorStop": [(0, 0), (1, 0)]},
+        "x0": 100,
+        "y0": 200,
+        "x1": 900,
+        "y1": 200,
+        "x2": 100,
+        "y2": 900,
+        "VarIndexBase": 0,
+    }
+    solid = {
+        "Format": ot.PaintFormat.PaintVarSolid,
+        "PaletteIndex": 0,
+        "Alpha": 1.0,
+        "VarIndexBase": solidBase,
+    }
+    clips = {"A": (0, 0, 1000, 1000, 6)}
+    if useMap:
+        # The second box still uses the original map's last entry after
+        # processing the first box.
+        clips["B"] = (0, 0, 1000, 1000, 18)
+    fb.setupCOLR(
+        {
+            "A": (
+                ot.PaintFormat.PaintColrLayers,
+                [
+                    (ot.PaintFormat.PaintGlyph, gradient, "layer"),
+                    (ot.PaintFormat.PaintGlyph, solid, "layer"),
+                ],
+            ),
+            "B": (ot.PaintFormat.PaintColrGlyph, "A"),
+        },
+        varStore=store,
+        varIndexMap=varIndexMap,
+        clipBoxes=clips,
+    )
+    font = fb.font
+    font["head"].unitsPerEm = 1000
+
+    scale_upem(font, 2000)
+
+    data = font["COLR"].compile(font)
+    font["COLR"] = newTable("COLR")
+    font["COLR"].decompile(data, font)
+    colr = font["COLR"].table
+
+    def delta(index):
+        if colr.VarIndexMap:
+            mapping = colr.VarIndexMap.mapping
+            index = mapping[min(index, len(mapping) - 1)]
+        return colr.VarStore.VarData[index >> 16].Item[index & 0xFFFF][0]
+
+    def paintBase(layer, fmt):
+        paint = colr.LayerList.Paint[layer]
+        while paint.Format != fmt:
+            paint = paint.Paint
+        return paint.VarIndexBase
+
+    # Rebuilding the store may renumber both paints.
+    gradientBase = paintBase(0, ot.PaintFormat.PaintVarLinearGradient)
+    assert [delta(gradientBase + i) for i in range(6)] == deltas[:6]
+    assert delta(paintBase(1, ot.PaintFormat.PaintVarSolid)) == deltas[9]
+    if useMap:
+        base = colr.ClipList.clips["B"].VarIndexBase
+        assert [delta(base + i) for i in range(4)] == [2 * deltas[-1]] * 4
+    # The clip box itself was scaled, and so were its deltas.
+    clip = colr.ClipList.clips["A"]
+    assert clip.xMax == 2000
+    assert [delta(clip.VarIndexBase + i) for i in range(4)] == [
+        2 * d for d in deltas[6:]
+    ]
