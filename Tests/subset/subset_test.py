@@ -10,6 +10,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont, getTableClass, newTable
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._g_l_y_f import Glyph
+from fontTools.ttLib.tables._k_e_r_n import KernTable_format_0
 from fontTools.ttLib.tables import otTables as ot
 from fontTools.ttLib.tables import sbixGlyph, sbixStrike
 from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
@@ -3938,6 +3939,40 @@ def test_dropped_layout_tables_are_not_decompiled(monkeypatch):
 
     assert "GSUB" not in font
     assert "GPOS" not in font
+
+
+@pytest.mark.parametrize(
+    "gpos_kern, args, expected",
+    [
+        ("", [], True),
+        ("feature kern { script arab; pos A V -80; } kern;", [], True),
+        ("feature kern { script latn; pos A V -80; } kern;", [], False),
+        ("feature kern { pos A V -80; } kern;", [], False),
+        ("feature kern { pos A V -80; } kern;", ["--legacy-kern"], True),
+        ("", ["--layout-features-=kern"], False),
+        ("", ["--drop-tables+=GPOS"], False),
+    ],
+)
+def test_drop_kern_table_if_gpos_has_latin_kerning(gpos_kern, args, expected):
+    fb = FontBuilder(unitsPerEm=1000)
+    fb.setupGlyphOrder([".notdef", "A", "V", "W"])
+    fb.setupCharacterMap({ord(c): c for c in "AVW"})
+    fb.setupPost()
+    fb.addOpenTypeFeatures("feature mark { pos A 10; } mark;" + gpos_kern)
+    subtable = KernTable_format_0()
+    subtable.kernTable = {("A", "V"): -80, ("A", "W"): -60}
+    fb.font["kern"] = newTable("kern")
+    fb.font["kern"].kernTables = [subtable]
+
+    options = subset.Options()
+    options.parse_opts(args)
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(text="AV")
+    subsetter.subset(fb.font)
+
+    assert ("kern" in fb.font) == expected
+    if expected:
+        assert fb.font["kern"].kernTables[0].kernTable == {("A", "V"): -80}
 
 
 if __name__ == "__main__":
