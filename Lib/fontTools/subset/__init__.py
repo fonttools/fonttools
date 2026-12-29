@@ -334,10 +334,10 @@ Font table options
       * Keep all font-wide hinting tables (but strip hints from glyphs).
 
 --legacy-kern
-  Keep TrueType 'kern' table even when OpenType 'GPOS' is available.
+  Keep TrueType 'kern' table even when OpenType 'GPOS' has Latin kerning.
 
 --no-legacy-kern
-  Drop TrueType 'kern' table if OpenType 'GPOS' is available. [default]
+  Drop TrueType 'kern' table if OpenType 'GPOS' has Latin kerning. [default]
 
 Font naming options
 ^^^^^^^^^^^^^^^^^^^
@@ -2497,6 +2497,30 @@ def prune_post_subset(self, font, options):
     )
 
 
+def _gpos_replaces_kern(font, options):
+    if "GPOS" not in font:
+        return False
+    if "GPOS" in options.drop_tables or not {"kern", "*"}.intersection(
+        options.layout_features
+    ):
+        return True  # Kerning is not wanted
+    # Shapers use the 'kern' table for scripts without a GPOS 'kern' feature. If
+    # GPOS kerns Latin, it also kerns the other scripts in the 'kern' table in
+    # practice, so only check the script that shapers use for Latin.
+    gpos = font["GPOS"].table
+    if not gpos.FeatureList or not gpos.ScriptList:
+        return False
+    scripts = {r.ScriptTag: r.Script for r in gpos.ScriptList.ScriptRecord}
+    script = scripts.get("latn") or scripts.get("DFLT")
+    if not script or not script.DefaultLangSys:
+        return False
+    features = script.DefaultLangSys.collect_features()
+    return any(
+        record.FeatureTag == "kern" and i in features
+        for i, record in enumerate(gpos.FeatureList.FeatureRecord)
+    )
+
+
 @_add_method(ttLib.getTableClass("kern"))
 def prune_pre_subset(self, font, options):
     # Prune unknown kern table types
@@ -3688,7 +3712,7 @@ class Options(object):
         self.no_subset_tables = self._no_subset_tables_default[:]
         self.passthrough_tables = False  # keep/drop tables we can't subset
         self.hinting_tables = self._hinting_tables_default[:]
-        self.legacy_kern = False  # drop 'kern' table if GPOS available
+        self.legacy_kern = False  # drop 'kern' table if GPOS has Latin kerning
         self.layout_closure = True
         self.layout_features = self._layout_features_default[:]
         self.layout_scripts = ["*"]
@@ -3850,7 +3874,11 @@ class Subsetter(object):
                     tag.strip() in self.options.hinting_tables
                     and not self.options.hinting
                 )
-                or (tag == "kern" and (not self.options.legacy_kern and "GPOS" in font))
+                or (
+                    tag == "kern"
+                    and not self.options.legacy_kern
+                    and _gpos_replaces_kern(font, self.options)
+                )
             ):
                 log.info("%s dropped", tag)
                 del font[tag]
