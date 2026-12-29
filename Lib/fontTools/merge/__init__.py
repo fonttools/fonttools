@@ -5,13 +5,16 @@
 """Merge multiple fonts into one.
 
 usage: fonttools merge [font1 ... fontN] [--input-file=filelist.txt] [--output-file=merged.ttf] [--import-file=tables.ttx]
-                                   [--drop-tables=tags] [--verbose] [--timing]
+                                   [--drop-tables=tags] [--no-script-metrics] [--add-line-gap-to-descent]
+                                   [--verbose] [--timing]
 
  font1 ... fontN              Files to merge.
  --input-file=<filename>      Read files to merge from a text file, each path new line. # Comment lines allowed.
  --output-file=<filename>     Specify output file name (default: merged.ttf).
  --import-file=<filename>     TTX file to import after merging. This can be used to set metadata.
  --drop-tables=<table tags>   Comma separated list of table tags to skip, case sensitive.
+ --no-script-metrics          Skip generating per-script horizontal extents in BASE.
+ --add-line-gap-to-descent    Include the source line gap in generated BASE descents.
  --verbose                    Output progress information.
  --timing                     Output progress timing.
  -h, --help                   Show this help message and exit.
@@ -19,6 +22,7 @@ usage: fonttools merge [font1 ... fontN] [--input-file=filelist.txt] [--output-f
 
 from fontTools import ttLib
 import fontTools.merge.base
+from fontTools.merge.baselines import addScriptMetrics
 from fontTools.merge.cmap import (
     computeMegaGlyphOrder,
     computeMegaCmap,
@@ -28,9 +32,12 @@ from fontTools.merge.cmap import (
 )
 from fontTools.merge.layout import layoutPreMerge, layoutPostMerge
 from fontTools.merge.options import Options
+from fontTools.merge.variations import checkVariationAxes, mergeLayoutVarStore
 from fontTools.ttLib.beyond64k import upper_tables, _compact_layout_tables
 import fontTools.merge.tables
 from fontTools.misc.loggingTools import Timer
+from fontTools.misc.roundTools import otRound
+from copy import deepcopy
 from functools import reduce
 from io import BytesIO
 import sys
@@ -64,13 +71,27 @@ def _fontHasUpperTables(font):
     )
 
 
+def _setMissingGlyphBounds(glyf):
+    # A new composite needs bounds, but recalcBounds would also change its
+    # components' stored bounds.
+    for glyph in glyf.glyphs.values():
+        if hasattr(glyph, "data") or hasattr(glyph, "xMin"):
+            continue
+        coords, _, _ = glyph.getCoordinates(glyf, round=otRound)
+        glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax = coords.calcIntBounds()
+
+
 class Merger(object):
     """Font merger.
 
     This class merges multiple fonts into a single OpenType font, taking into
     account complexities such as OpenType layout (``GSUB``/``GPOS``) tables and
-    cross-font metrics (for example ``hhea.ascent`` is set to the maximum value
-    across all the fonts).
+    cross-font metrics.
+
+    The first font sets the line spacing. Its ascender, descender and line gap
+    are preserved in ``hhea`` (or ``HHEA``) and the ``OS/2`` typographic metrics.
+    For clipping, ``usWinAscent`` and ``usWinDescent`` each take the maximum
+    across all inputs. Taller scripts may need extra line spacing.
 
     If multiple glyphs map to the same Unicode value, and the glyphs are considered
     sufficiently different (that is, they differ in any of paths, widths, or
@@ -85,11 +106,16 @@ class Merger(object):
     Restrictions:
 
     - All fonts must have the same units per em.
+    - When merging variable TrueType fonts, put a variable font first. Its
+      axes, named instances and STAT are used for the output. Other inputs
+      may be static. Variable inputs must match the axis order, ranges and avar
+      mappings. FeatureVariations are unsupported. MVAR is dropped.
     - If duplicate glyph disambiguation takes place as described above then the
       fonts must have a ``GSUB`` table.
 
     Attributes:
-            options: Currently unused.
+            options: Merge options. Set ``Options(script_metrics=False)`` to skip
+                generating per-script horizontal extents in the ``BASE`` table.
     """
 
     def __init__(self, options=None):
@@ -125,6 +151,13 @@ class Merger(object):
         for index, font in enumerate(fontfiles):
             if isinstance(font, ttLib.TTFont):
                 stream = BytesIO()
+                # Copy the loaded tables without reopening the caller's input stream.
+                font = deepcopy(font, {id(font.reader): font.reader})
+                # Keep the original bounds for _preserveGlyphPositions.
+                for tag in ("glyf", "GLYF"):
+                    if font.isLoaded(tag):
+                        _setMissingGlyphBounds(font[tag])
+                        font.recalcBBoxes = False
                 font.save(stream)
                 fontfiles[index] = stream
 
@@ -155,11 +188,12 @@ class Merger(object):
 
         cmaps = [font["cmap"] for font in fonts]
         self.duplicateGlyphsPerFont = [{} for _ in fonts]
-        computeMegaCmap(self, cmaps)
+        fontIndexForGlyph = computeMegaCmap(self, cmaps)
 
         mega = ttLib.TTFont(sfntVersion=sfntVersion)
         mega.setGlyphOrder(self.glyphOrder)
 
+        self._layoutVarStore = None
         for font in fonts:
             # Inputs are owned by the merger; normalize without restoring them.
             # The output is upgraded before serialization when needed.
@@ -170,6 +204,8 @@ class Merger(object):
 
         allTags = reduce(set.union, (list(font.keys()) for font in fonts), set())
         allTags.remove("GlyphOrder")
+        if "fvar" in allTags and "fvar" not in self.options.drop_tables:
+            checkVariationAxes(fonts, self.options.drop_tables)
 
         for tag in sorted(allTags):
             if tag in self.options.drop_tables:
@@ -189,6 +225,17 @@ class Merger(object):
                 else:
                     log.info("Dropped '%s'.", tag)
 
+        if self._layoutVarStore is not None:
+            mega["GDEF"].table.VarStore = self._layoutVarStore
+        if self.options.script_metrics and "BASE" not in self.options.drop_tables:
+            addScriptMetrics(
+                mega,
+                fonts,
+                self.cmap,
+                fontIndexForGlyph,
+                addLineGapToDescent=self.options.add_line_gap_to_descent,
+            )
+        del self._layoutVarStore
         del self.duplicateGlyphsPerFont
         del self.fonts
 
@@ -227,7 +274,38 @@ class Merger(object):
         return returnTable
 
     def _preMerge(self, font):
+        if "GDEF" not in self.options.drop_tables:
+            self._layoutVarStore = mergeLayoutVarStore(font, self._layoutVarStore)
         layoutPreMerge(font)
+        self._preserveGlyphPositions(font)
+
+    def _preserveGlyphPositions(self, font):
+        # Glyphs are positioned by their side bearings relative to the bounding box
+        # in the glyph header. Bounding boxes are recalculated when the merged font
+        # is saved, so if the original ones were not tight, adjust the side bearings
+        # by the same amount. Otherwise the outlines would shift.
+        glyf = font.get("GLYF") or font.get("glyf")
+        if glyf is None:
+            return
+        hmtx = font.get("HMTX") or font.get("hmtx")
+        vmtx = font.get("VMTX") or font.get("vmtx")
+        # Recalculating a composite also recalculates its components, so collect all
+        # the original bounds first.
+        bounds = {
+            glyphName: (glyf[glyphName].xMin, glyf[glyphName].yMax)
+            for glyphName in font.getGlyphOrder()
+            if glyf[glyphName].numberOfContours != 0
+        }
+        boundsDone = set()
+        for glyphName, (xMin, yMax) in bounds.items():
+            glyph = glyf[glyphName]
+            glyph.recalcBounds(glyf, boundsDone=boundsDone)
+            if hmtx is not None and glyph.xMin != xMin:
+                advance, lsb = hmtx[glyphName]
+                hmtx[glyphName] = (advance, lsb + glyph.xMin - xMin)
+            if vmtx is not None and glyph.yMax != yMax:
+                advance, tsb = vmtx[glyphName]
+                vmtx[glyphName] = (advance, tsb + yMax - glyph.yMax)
 
     def _postMerge(self, font):
         layoutPostMerge(font)

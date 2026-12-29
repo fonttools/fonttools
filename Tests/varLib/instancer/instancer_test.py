@@ -128,6 +128,28 @@ class InstantiateCFF2Test(object):
         program = varfont["CFF2"].cff.topDictIndex[0].CharStrings.values()[1].program
         assert program == expected
 
+    def test_repeated_charstring_deltas(self, monkeypatch):
+        varfont = ttLib.TTFont()
+        varfont.importXML(os.path.join(TESTDATA, "CFF2Instancer-VF-1.ttx"))
+        cs = varfont["CFF2"].cff.topDictIndex[0].CharStrings["hyphen"]
+        cs.decompile()
+        # The line inherits both deltas from the move in absolute coordinates.
+        cs.program = [10, 20, 5, 5, 2, "blend", "rmoveto", 30, 1, "rlineto"]
+
+        instantiate = instancer.instantiateItemVariationStore
+        counts = []
+
+        def record(store, *args, **kwargs):
+            counts.append(store.VarData[0].ItemCount)
+            return instantiate(store, *args, **kwargs)
+
+        monkeypatch.setattr(instancer, "instantiateItemVariationStore", record)
+        limits = instancer.NormalizedAxisLimits({"wght": 0.5})
+        instancer.instantiateCFF2(varfont, limits, specialize=False)
+
+        assert cs.program == [13, 23, "rmoveto", 30, 1, "rlineto"]
+        assert counts == [1]
+
     def test_no_varstore(self, varfont):
         varfont = ttLib.TTFont()
         varfont.importXML(os.path.join(TESTDATA, "CFF2Instancer-VF-1.ttx"))
@@ -1333,6 +1355,47 @@ class InstantiateOTLTest(object):
         if full and hint_axis == "Y":
             assert getattr(anchor, "XDeviceTable", None) is None
 
+    @pytest.mark.parametrize("full", [False, True])
+    # item past the end of the first VarData, and VarData past the end of the list
+    @pytest.mark.parametrize("varIdx", [0x00001F, 0x22001F])
+    @pytest.mark.parametrize("kind", ["GDEF", "GPOS", "BASE"])
+    def test_device_of_missing_delta_set(self, request, full, varIdx, kind):
+        def getRecords(vf):
+            if kind == "GDEF":
+                caret = vf["GDEF"].table.LigCaretList.LigGlyph[0].CaretValue[0]
+                return [(caret, "Coordinate", "DeviceTable")]
+            if kind == "BASE":
+                return [(getBaseCoord(vf), "Coordinate", "DeviceTable")]
+            lookups = vf["GPOS"].table.LookupList.Lookup
+            anchor = lookups[0].SubTable[0].BaseArray.BaseRecord[0].BaseAnchor[0]
+            value = lookups[1].SubTable[0].PairSet[0].PairValueRecord[0].Value1
+            return [
+                (anchor, "XCoordinate", "XDeviceTable"),
+                (value, "XAdvance", "XAdvDevice"),
+            ]
+
+        vf = request.getfixturevalue(
+            "varfontGPOS2" if kind == "GPOS" else "varfont" + kind
+        )
+        expected = []
+        for record, valueName, deviceName in getRecords(vf):
+            expected.append(getattr(record, valueName))
+            setattr(record, deviceName, builder.buildVarDevTable(varIdx))
+        limits = {"wght": 1.0}
+        if full:
+            limits["wdth"] = 0.0
+
+        instancer.instantiateOTL(vf, instancer.NormalizedAxisLimits(limits))
+
+        for (record, valueName, deviceName), value in zip(getRecords(vf), expected):
+            # a missing delta set contributes zero
+            assert getattr(record, valueName) == value
+            device = getattr(record, deviceName, None)
+            if full:
+                assert device is None
+            else:
+                assert (device.StartSize, device.EndSize) == (0xFFFF, 0xFFFF)
+
     @pytest.mark.parametrize(
         "location, expected",
         [
@@ -2343,9 +2406,47 @@ def _has_gvar_sentinel(font, axisTag, support, sentinel):
 
 
 class InstantiateAvar2Test(object):
-    def test_partial_limit_axis_roundtrip_matches_direct_instance(self, avar2_varfont):
+    @pytest.mark.parametrize("keepAvar", [False, True], ids=["no-avar", "avar1"])
+    def test_use_avar2(self, varfont, keepAvar):
+        if not keepAvar:
+            del varfont["avar"]
+        limits = {"wght": (500, 500, 800)}
+        partial = instancer.instantiateVariableFont(varfont, limits, useAvar2=True)
+        assert getattr(varfont.get("avar"), "majorVersion", 1) == 1
+        assert ("avar" in varfont) == keepAvar
+
+        buf = BytesIO()
+        partial.save(buf)
+        buf.seek(0)
+        partial = ttLib.TTFont(buf)
+        assert partial["avar"].majorVersion == 2
+        assert partial["avar"].table.VarStore is not None
+        wght = next(axis for axis in partial["fvar"].axes if axis.axisTag == "wght")
+        assert (wght.minValue, wght.defaultValue, wght.maxValue) == (500, 500, 800)
+        for weight in range(500, 801, 25):
+            location = {"wght": weight, "wdth": 80}
+            assert _avar2_final_coords(partial, location) == pytest.approx(
+                _avar2_final_coords(varfont, location), abs=2 / 16384
+            )
+
+    def test_use_avar2_noop_and_full(self, varfont):
+        del varfont["avar"]
+        noop = instancer.instantiateVariableFont(
+            varfont, {"wght": (100, 400, 900)}, useAvar2=True
+        )
+        assert "avar" not in noop
+        full = instancer.instantiateVariableFont(
+            varfont, {"wght": 600}, static=True, useAvar2=True
+        )
+        assert "avar" not in full
+        assert "fvar" not in full
+
+    @pytest.mark.parametrize("useAvar2", [False, True])
+    def test_partial_limit_axis_roundtrip_matches_direct_instance(
+        self, avar2_varfont, useAvar2
+    ):
         partial = instancer.instantiateVariableFont(
-            avar2_varfont, {"wght": (300, 400, 700)}
+            avar2_varfont, {"wght": (300, 400, 700)}, useAvar2=useAvar2
         )
 
         wght = next(axis for axis in partial["fvar"].axes if axis.axisTag == "wght")
