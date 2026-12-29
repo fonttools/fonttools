@@ -65,6 +65,47 @@ class SVGPathTest(object):
             ("endPath", ()),
         ]
 
+    def test_group_transform(self):
+        svg = SVGPath.fromstring(b"""<svg xmlns="http://www.w3.org/2000/svg">
+          <g transform="matrix(1,0,0,1,20,30)">
+            <path d="M1 1 L3 1"/>
+          </g>
+          <path d="M1 1"/>
+        </svg>""")
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert pen.value == [
+            ("moveTo", ((21, 31),)),
+            ("lineTo", ((23, 31),)),
+            ("endPath", ()),
+            ("moveTo", ((1, 1),)),
+            ("endPath", ()),
+        ]
+
+    def test_nested_group_transforms(self):
+        svg = SVGPath.fromstring(
+            b"""<svg>
+              <g transform="matrix(1 0 0 1 10 20)">
+                <g transform="matrix(2 0 0 3 0 0)">
+                  <line x1="1" y1="2" x2="3" y2="4" transform="matrix(1 0 0 1 5 6)"/>
+                </g>
+                <path d="M1 2"/>
+              </g>
+            </svg>""",
+            transform=(1, 0, 0, -1, 0, 100),
+        )
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert pen.value == [
+            ("moveTo", ((22, 56),)),
+            ("lineTo", ((26, 50),)),
+            ("endPath", ()),
+            ("moveTo", ((11, 78),)),
+            ("endPath", ()),
+        ]
+
     def test_transform(self):
         pen = RecordingPen()
         svg = SVGPath.fromstring(SVG_DATA, transform=(1.0, 0, 0, -1.0, 0, 1000))

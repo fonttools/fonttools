@@ -1,5 +1,7 @@
 import re
 
+from fontTools.misc.transform import Identity, Transform
+
 
 def _prefer_non_zero(*args):
     for arg in args:
@@ -171,6 +173,28 @@ class PathBuilder(object):
         self.M(cx - rx, cy)
         self.A(rx, ry, cx + rx, cy, large_arc=1)
         self.A(rx, ry, cx - rx, cy, large_arc=1)
+
+    def add_paths_from_tree(self, root):
+        # ElementTree visits parents before children but has no getparent().
+        inherited: dict[object, Transform] = {}
+        for el in root.iter():
+            if not isinstance(el.tag, str):
+                continue
+            matrix = inherited.pop(el, Identity)
+            if _strip_xml_ns(el.tag) == "g" and "transform" in el.attrib:
+                try:
+                    matrix = matrix.transform(_transform(el.attrib["transform"]))
+                except (NotImplementedError, ValueError):
+                    # Keep ignoring unsupported group transforms as before.
+                    pass
+            else:
+                before = len(self.paths)
+                self.add_path_from_element(el)
+                if matrix and len(self.paths) > before:
+                    local = self.transforms[-1] or Identity
+                    self.transforms[-1] = matrix.transform(local)
+            if matrix:
+                inherited.update((child, matrix) for child in el)
 
     def add_path_from_element(self, el):
         if not isinstance(el.tag, str):
