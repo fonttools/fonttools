@@ -822,6 +822,14 @@ def test_merge_cmap_exceeding_format4_capacity(non_bmp, extra_range):
 
     merged = _merge_and_recompile(fontfiles)
     assert merged.getBestCmap() == expected_cmap
+    cmap_table = merged["cmap"]
+    assert [(t.platformID, t.platEncID, t.format) for t in cmap_table.tables] == [
+        (0, 5, 14),
+        (3, 1, 4),
+        (3, 10, 12),
+    ]
+    assert cmap_table.getcmap(3, 1).cmap == {}
+    assert cmap_table.getcmap(3, 10).cmap == expected_cmap
     actual_uvs = merged["cmap"].getcmap(0, 5).uvsDict
     assert {selector: dict(mappings) for selector, mappings in actual_uvs.items()} == {
         0xFE0F: dict(expected_uvs)
