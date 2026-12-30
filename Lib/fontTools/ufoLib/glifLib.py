@@ -1419,6 +1419,10 @@ def _readNote(glyphObject: Optional[Any], note: ElementType) -> None:
 
 
 def _readLib(glyphObject: Optional[Any], lib: ElementType, validate: bool) -> None:
+    if len(lib) == 0:
+        # An empty <lib/> element means an empty lib (#2234).
+        _relaxedSetattr(glyphObject, "lib", {})
+        return
     assert len(lib) == 1
     child = lib[0]
     plist = plistlib.fromtree(child)
