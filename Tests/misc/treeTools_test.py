@@ -74,10 +74,46 @@ import pytest
             256,
             [list(range(k * 256, k * 256 + 256)) for k in range(256)],
         ),
+        (
+            list(range(125)),
+            5,
+            [
+                [list(range(i * 25 + j * 5, i * 25 + (j + 1) * 5)) for j in range(5)]
+                for i in range(5)
+            ],
+        ),
+        (
+            list(range(216)),
+            6,
+            [
+                [list(range(i * 36 + j * 6, i * 36 + (j + 1) * 6)) for j in range(6)]
+                for i in range(6)
+            ],
+        ),
+        (
+            list(range(126)),
+            5,
+            [
+                [
+                    [
+                        list(range(i * 25 + j * 5, i * 25 + (j + 1) * 5))
+                        for j in range(5)
+                    ]
+                    for i in range(5)
+                ],
+                125,
+            ],
+        ),
     ],
 )
 def test_build_n_ary_tree(lst, n, expected):
     assert build_n_ary_tree(lst, n) == expected
+
+
+@pytest.mark.parametrize("n", [1, 0, -2])
+def test_build_n_ary_tree_invalid_n(n):
+    with pytest.raises(ValueError):
+        build_n_ary_tree([1, 2], n)
 
 
 @pytest.mark.parametrize(
