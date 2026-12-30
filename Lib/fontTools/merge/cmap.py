@@ -230,13 +230,14 @@ def cmapPostMerge(font):
             subtable.compile(font)
         except (struct.error, OverflowError):
             # Format 4's length and array offsets are limited to 16 bits.
+            # Keep an empty format-4 subtable alongside format-12 so Windows
+            # still recognizes the font as having a Unicode BMP subtable.
             if cmap.getcmap(3, 10) is None:
                 full = CmapSubtable.newSubtable(12)
                 full.platformID, full.platEncID, full.language = 3, 10, 0
                 full.cmap = subtable.cmap
-                cmap.tables[index] = full
-            else:
-                del cmap.tables[index]
+                cmap.tables.insert(index + 1, full)
+            subtable.cmap = {}
             cmap.numSubTables = len(cmap.tables)
         break
 
