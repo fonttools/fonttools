@@ -541,6 +541,25 @@ class NameRecordTest(unittest.TestCase):
             self.toXML(name),
         )
 
+    def test_toXML_undecodable_with_null_byte(self):
+        # https://github.com/fonttools/fonttools/issues/3699
+        name = makeName(b"\x82\xa0\x00\x82", 333, 3, 2, 7)  # Shift JIS, bad bytes
+        self.assertEqual(
+            [
+                '<namerecord nameID="333" platformID="3" platEncID="2" langID="0x7" unicode="False">',
+                "  &#130;&#160;?&#130;",
+                "</namerecord>",
+            ],
+            self.toXML(name),
+        )
+
+    def test_toXML_undecodable_with_null_byte_warns(self):
+        # the "?" replacement in the TTX output should not be silent
+        name = makeName(b"\x82\xa0\x00\x82", 333, 3, 2, 7)  # Shift JIS, bad bytes
+        with self.assertLogs("fontTools.ttLib.tables._n_a_m_e", level="WARNING") as cm:
+            self.toXML(name)
+        self.assertIn("333", cm.output[0])
+
     def test_toXML_unknownPlatEncID_ASCII(self):
         name = makeName(b"Barli", 333, 1, 9876, 7)  # Unknown Mac encodingID
         self.assertEqual(
