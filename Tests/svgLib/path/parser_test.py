@@ -593,6 +593,22 @@ def test_arc_flags_without_spaces(path, expected):
     assert pen.value == expected
 
 
+@pytest.mark.parametrize("sep", [" ", "\t", "\n", "\r", "\f", "\r\n"])
+def test_arc_arguments_separated_by_whitespace(sep):
+    # The SVG path grammar allows arc arguments to be separated by any
+    # whitespace (space, tab, line feed, carriage return, form feed), just
+    # like every other command; previously only space and tab worked, so a
+    # multi-line arc raised "Invalid arc command".
+    # https://www.w3.org/TR/SVG/paths.html#PathDataBNF
+    pen = ArcRecordingPen()
+    parse_path("M0,0 A5%s5%s0%s0%s1%s10%s10" % ((sep,) * 6), pen)
+    assert pen.value == [
+        ("moveTo", ((0.0, 0.0),)),
+        ("arcTo", (5.0, 5.0, 0.0, False, True, (10.0, 10.0))),
+        ("endPath", ()),
+    ]
+
+
 @pytest.mark.parametrize("path", ["A", "A0,0,0,0,0,0", "A 0 0 0 0 0 0 0 0 0 0 0 0 0"])
 def test_invalid_arc_not_enough_args(path):
     pen = ArcRecordingPen()
