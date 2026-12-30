@@ -5,6 +5,7 @@ from fontTools.misc.arrayTools import calcBounds, sectRect, rectArea
 from fontTools.misc.transform import Identity
 import math
 from collections import namedtuple
+from itertools import pairwise
 
 try:
     import cython
@@ -18,6 +19,7 @@ EPSILON = 1e-9
 
 
 Intersection = namedtuple("Intersection", ["pt", "t1", "t2"])
+ClosestPoint = namedtuple("ClosestPoint", ["pt", "t"])
 
 
 __all__ = [
@@ -45,6 +47,7 @@ __all__ = [
     "cubicPointAtTC",
     "linePointAtT",
     "segmentPointAtT",
+    "closestPointsOnCubic",
     "lineLineIntersections",
     "curveLineIntersections",
     "curveCurveIntersections",
@@ -1131,6 +1134,121 @@ def segmentPointAtT(seg, t):
     elif len(seg) == 4:
         return cubicPointAtT(*seg, t)
     raise ValueError("Unknown curve degree")
+
+
+def _startsIncreasing(values):
+    # At a stationary endpoint the first several controls can coincide.
+    it = iter(values)
+    first = next(it)
+    return next(value > first for value in it if value != first)
+
+
+def _interiorMinima(values, start, end):
+    """Yield (time, value) at interior minima of a scalar Bezier curve."""
+    # The derivative's controls are proportional to successive differences.
+    # By variation diminution, a minimum requires a fall followed by a rise
+    # in the control polygon, even if the derivative has a multiple root.
+    falling = False
+    for a, b in pairwise(values):
+        if a > b:
+            falling = True
+        elif falling and a < b:
+            break
+    else:
+        return
+
+    if end - start == 1:
+        if not _startsIncreasing(values) and not _startsIncreasing(reversed(values)):
+            yield (start, values[0]) if values[0] < values[-1] else (end, values[-1])
+        return
+
+    # Split at the midpoint with de Casteljau's algorithm.
+    mid = (start + end) // 2
+    left, right = [values[0]], [values[-1]]
+    while len(values) > 1:
+        values = [(a + b) // 2 for a, b in pairwise(values)]
+        left.append(values[0])
+        right.append(values[-1])
+
+    yield from _interiorMinima(left, start, mid)
+    # A minimum exactly on the split belongs to neither open interval.
+    if (
+        left[-1] == left[-2]
+        and _startsIncreasing(reversed(left))
+        and _startsIncreasing(reversed(right))
+    ):
+        yield mid, left[-1]
+    right.reverse()
+    yield from _interiorMinima(right, mid, end)
+
+
+def closestPointsOnCubic(pt1, pt2, pt3, pt4, target):
+    """Finds all points on a cubic Bezier segment closest to a target.
+
+    Args:
+        pt1, pt2, pt3, pt4: Control points of the Bezier as 2D tuples.
+        target: The point to project, as a 2D tuple.
+
+    Returns:
+        A list of ``ClosestPoint`` objects with coordinates ``pt`` and time
+        ``t``, in increasing order of ``t``. Distinct times reaching the same
+        point are retained. A constant curve is represented by ``t = 0``.
+
+    Examples::
+
+        >>> curve = ((-6, 18), (30, -14), (-30, -14), (6, 18))
+        >>> [p.t for p in closestPointsOnCubic(*curve, (0, 0))]
+        [0.25, 0.5, 0.75]
+    """
+    curve = pt1, pt2, pt3, pt4
+    # Use a common power-of-two denominator. Exact subdivision avoids both
+    # overflow in squared distances and cancellation near very flat minima.
+    ratios = [float(v).as_integer_ratio() for p in (target, *curve) for v in p]
+    scale = max(den for num, den in ratios)
+    coords = [num * (scale // den) for num, den in ratios]
+    x, y = coords[:2]
+    a, b, c, d = [(u - x, v - y) for u, v in zip(coords[2::2], coords[3::2])]
+    if a == b == c == d:
+        return [ClosestPoint(tuple(pt1), 0.0)]
+
+    def dot(p, q):
+        return p[0] * q[0] + p[1] * q[1]
+
+    # Squaring a cubic in the Bernstein basis gives a degree-six Bezier.
+    # Multiply by 10 to clear the binomial denominators, and by steps**6
+    # so that all six rounds of averaging per subdivision stay exact.
+    steps = 1 << 53  # Spacing of doubles immediately below 1 is 1 / steps.
+    factor = steps**6
+    values = [
+        v * factor
+        for v in (
+            10 * dot(a, a),
+            10 * dot(a, b),
+            4 * dot(a, c) + 6 * dot(b, b),
+            dot(a, d) + 9 * dot(b, c),
+            4 * dot(b, d) + 6 * dot(c, c),
+            10 * dot(c, d),
+            10 * dot(d, d),
+        )
+    ]
+    candidates = []
+    if _startsIncreasing(values):
+        candidates.append((0, values[0]))
+    candidates.extend(_interiorMinima(values, 0, steps))
+    if _startsIncreasing(reversed(values)):
+        candidates.append((steps, values[-1]))
+
+    # Compare distances (not their squares) near zero. Also bound the error
+    # relative to the variation in squared distance for very distant targets.
+    best = min(value for t, value in candidates)
+    spread = max(values) - min(values)
+    tolerance = 16 * math.isqrt(spread) // steps
+    limit = min((math.isqrt(best) + tolerance) ** 2, best + 16 * spread // steps)
+    return [
+        ClosestPoint(cubicPointAtT(*curve, t / steps), t / steps)
+        for t, value in candidates
+        if value <= limit
+    ]
 
 
 #
