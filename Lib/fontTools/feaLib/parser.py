@@ -584,6 +584,7 @@ class Parser(object):
             "feature",
             "featureNames",
             "ignore",
+            "include",
             "language",
             "lookup",
             "lookupflag",
@@ -2121,6 +2122,8 @@ class Parser(object):
                 statements.append(self.parse_feature_reference_())
             elif self.is_cur_keyword_("ignore"):
                 statements.append(self.parse_ignore_())
+            elif self.is_cur_keyword_("include"):
+                statements.append(self.parse_include_())
             elif self.is_cur_keyword_("language"):
                 statements.append(self.parse_language_())
             elif self.is_cur_keyword_("lookup"):
