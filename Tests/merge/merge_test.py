@@ -830,7 +830,7 @@ def test_merge_cmap_exceeding_format4_capacity(non_bmp, extra_range):
     ]
     assert cmap_table.getcmap(3, 1).cmap == {}
     assert cmap_table.getcmap(3, 10).cmap == expected_cmap
-    actual_uvs = merged["cmap"].getcmap(0, 5).uvsDict
+    actual_uvs = cmap_table.getcmap(0, 5).uvsDict
     assert {selector: dict(mappings) for selector, mappings in actual_uvs.items()} == {
         0xFE0F: dict(expected_uvs)
     }
