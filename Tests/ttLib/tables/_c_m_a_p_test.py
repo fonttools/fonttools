@@ -187,6 +187,38 @@ class CmapSubtableTest(unittest.TestCase):
         with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
             subtable.decompile(data, ttLib.TTFont())
 
+    def test_decompile_subtable_format_4_truncated(self):
+        # segCount says 3 segments, but the data ends after two startCode
+        # values: the idDelta array is missing entirely, which used to
+        # raise a bare IndexError (#3579).
+        subtable = CmapSubtable.newSubtable(4)
+        body = struct.pack(">4H", 6, 4, 1, 2)  # segCountX2 = 6
+        body += struct.pack(">3H", 0x20, 0x40, 0xFFFF)  # endCode
+        body += struct.pack(">H", 0)  # reservedPad
+        body += struct.pack(">2H", 0x20, 0x40)  # startCode, truncated
+        data = struct.pack(">HHH", 4, 6 + len(body), 0) + body
+        with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
+            subtable.decompile(data, ttLib.TTFont())
+
+    def test_decompile_subtable_format_4_odd_length(self):
+        # segCount = 1 and the segment arrays are present, but one extra
+        # byte makes the count odd: the array conversion used to raise a
+        # bare ValueError on the odd length.
+        subtable = CmapSubtable.newSubtable(4)
+        body = struct.pack(">4H", 2, 2, 0, 0)  # segCountX2 = 2
+        body += b"\x00" * 11
+        data = struct.pack(">HHH", 4, 6 + len(body), 0) + body
+        with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
+            subtable.decompile(data, ttLib.TTFont())
+
+    def test_decompile_subtable_format_4_short_segment_header(self):
+        # fewer than the 8 bytes of the segment header are present, which
+        # used to raise a bare struct.error.
+        subtable = CmapSubtable.newSubtable(4)
+        data = struct.pack(">HHH", 4, 8, 0) + b"\x00\x06"
+        with self.assertRaisesRegex(ttLib.TTLibError, "is truncated"):
+            subtable.decompile(data, ttLib.TTFont())
+
     def test_compile_2(self):
         subtable = self.makeSubtable(2, 1, 2, 0)
         subtable.cmap = {c: "cid%05d" % c for c in range(32, 8192)}
