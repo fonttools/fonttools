@@ -374,6 +374,11 @@ def test_invalidinteger():
         plistlib.loads(b"<plist><integer>not integer</integer></plist>")
 
 
+def test_invaliddate():
+    with pytest.raises(ValueError, match="Expected ISO 8601 date string, but got"):
+        plistlib.loads(b"<plist><date>not a date</date></plist>")
+
+
 def test_invalidreal():
     with pytest.raises(ValueError):
         plistlib.loads(b"<plist><integer>not real</integer></plist>")
