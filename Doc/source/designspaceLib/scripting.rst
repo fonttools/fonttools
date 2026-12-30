@@ -137,6 +137,34 @@ exclude certain glyphs, add their names to the ``mutedGlyphNames`` list.
 
     s1.mutedGlyphNames = ["A.test", "A.old"]
 
+Add a substitution rule
+=======================
+
+Suppose the sources contain a second drawing of the dollar sign for
+heavier weights. Use ``doc.addRule()`` to substitute ``dollar.alt`` for
+``dollar`` at design coordinates from 700 to 990 on the ``weight`` axis:
+
+.. code:: python
+
+    from fontTools.designspaceLib import RuleDescriptor, processRules
+
+    rule = RuleDescriptor()
+    rule.name = "heavy.dollar"
+    rule.conditionSets = [[dict(name="weight", minimum=700, maximum=990)]]
+    rule.subs = [("dollar", "dollar.alt")]
+    doc.addRule(rule)
+
+The condition uses the axis name and includes both limits. With the
+optional axis map above, a user weight of 1000 maps to a design
+coordinate of 990.
+
+You can check the substitution with ``processRules()`` before building a font:
+
+.. code:: python
+
+    assert processRules(doc.rules, {"weight": 699}, ["dollar"]) == ["dollar"]
+    assert processRules(doc.rules, {"weight": 700}, ["dollar"]) == ["dollar.alt"]
+
 Make an instance object
 =======================
 
