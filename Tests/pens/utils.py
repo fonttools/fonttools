@@ -132,7 +132,7 @@ class DummyGlyph(object):
 
     def approx(self, other, rel_tol=1e-12):
         if hasattr(other, "outline"):
-            outline2 == other.outline
+            outline2 = other.outline
         elif hasattr(other, "draw"):
             outline2 = self.__class__(other).outline
         else:
