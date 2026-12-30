@@ -195,7 +195,7 @@ class TFM:
 
         for name, length in vars(sizes).items():
             if length < 0:
-                raise TFMException("The subfile size: '{name}' is negative!")
+                raise TFMException(f"The subfile size: '{name}' is negative!")
 
         if sizes.lh < 2:
             raise TFMException(f"The header length is only {sizes.lh}!")
@@ -209,7 +209,7 @@ class TFM:
             raise TFMException("Incomplete subfiles for character dimensions!")
 
         if sizes.ne > 256:
-            raise TFMException(f"There are {ne} extensible recipes!")
+            raise TFMException(f"There are {sizes.ne} extensible recipes!")
 
         if sizes.lf != (
             6
