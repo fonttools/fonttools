@@ -125,7 +125,7 @@ from fontTools.varLib import builder
 from fontTools.varLib.mvar import MVAR_ENTRIES, getMVARTableTag
 from fontTools.varLib.merger import MutatorMerger
 from fontTools.varLib.instancer import cff, names
-from fontTools.varLib.varStore import NO_VARIATION_INDEX
+from fontTools.varLib.varStore import NO_VARIATION_INDEX, VarStoreInstancer
 from .featureVars import (
     instantiateFeatureVariations,
     instantiateLookupVariationConditionValues,
@@ -1095,6 +1095,28 @@ def instantiateGvarGlyph(varfont, glyphname, axisLimits, optimize=True):
     )
 
 
+def _getInstancedAdvances(varfont, axisLimits, tableFields, metrics):
+    """Return the advances that HVAR or VVAR gives at the new default location.
+
+    Return an empty dict if the font does not have the table.
+    """
+    if metrics is None or tableFields.tableTag not in varfont:
+        return {}
+    vhvar = varfont[tableFields.tableTag].table
+    deltas = VarStoreInstancer(
+        vhvar.VarStore, varfont["fvar"].axes, axisLimits.defaultLocation()
+    )
+    advMapping = getattr(vhvar, tableFields.advMapping)
+    advances = {}
+    for glyphName, (advance, _) in metrics.items():
+        if advMapping:
+            varIdx = advMapping.mapping[glyphName]
+        else:
+            varIdx = varfont.getGlyphID(glyphName)
+        advances[glyphName] = max(0, advance + otRound(deltas[varIdx]))
+    return advances
+
+
 def instantiateGvar(varfont, axisLimits, optimize=True):
     log.info("Instantiating glyf/gvar tables")
 
@@ -1124,10 +1146,17 @@ def instantiateGvar(varfont, axisLimits, optimize=True):
             name,
         ),
     )
+    hAdvances = _getInstancedAdvances(varfont, axisLimits, varLib.HVAR_FIELDS, hMetrics)
+    vAdvances = _getInstancedAdvances(varfont, axisLimits, varLib.VVAR_FIELDS, vMetrics)
     for glyphname in glyphnames:
         _instantiateGvarGlyph(
             glyphname, glyf, gvar, hMetrics, vMetrics, axisLimits, optimize=optimize
         )
+    # Text layout takes the advances from HVAR/VVAR, not from the phantom points.
+    # The two can differ, e.g. gvar has no data for glyphs with incompatible masters.
+    for metrics, advances in ((hMetrics, hAdvances), (vMetrics, vAdvances)):
+        for glyphname, advance in advances.items():
+            metrics[glyphname] = (advance, metrics[glyphname][1])
 
     if not gvar.variations:
         del varfont[gvarTag]
@@ -1247,7 +1276,7 @@ def _instantiateVHVAR(varfont, axisLimits, tableFields, *, round=otRound):
     glyfTag = "GLYF" if "GLYF" in varfont else "glyf"
 
     if glyfTag in varfont:
-        # Deltas from gvar table have already been applied to the hmtx/vmtx. For full
+        # instantiateGvar has already updated the advances in the hmtx/vmtx. For full
         # instances (i.e. all axes pinned), we can simply drop HVAR/VVAR and return
         if set(location).issuperset(axis.axisTag for axis in fvarAxes):
             log.info("Dropping %s table", tableTag)
@@ -1258,8 +1287,7 @@ def _instantiateVHVAR(varfont, axisLimits, tableFields, *, round=otRound):
 
     if glyfTag not in varfont:
         # CFF2 fonts need hmtx/vmtx updated here. For glyf fonts, the instantiateGvar
-        # function already updated the hmtx/vmtx from phantom points. Maybe remove
-        # that and do it here for both CFF2 and glyf fonts?
+        # function already updated the hmtx/vmtx.
         #
         # Specially, if a font has glyf but not gvar, the hmtx/vmtx will not have been
         # updated by instantiateGvar. Though one can call that a faulty font.
