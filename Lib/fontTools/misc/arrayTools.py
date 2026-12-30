@@ -12,16 +12,27 @@ def calcBounds(array):
     """Calculate the bounding rectangle of a 2D points array.
 
     Args:
-        array: A sequence of 2D tuples.
+        array: An iterable of 2D tuples.
 
     Returns:
         A four-item tuple representing the bounding rectangle ``(xMin, yMin, xMax, yMax)``.
     """
-    if not array:
+    points = iter(array)
+    try:
+        xMin, yMin = next(points)
+    except StopIteration:
         return 0, 0, 0, 0
-    xs = [x for x, y in array]
-    ys = [y for x, y in array]
-    return min(xs), min(ys), max(xs), max(ys)
+    xMax, yMax = xMin, yMin
+    for x, y in points:
+        if x < xMin:
+            xMin = x
+        if x > xMax:
+            xMax = x
+        if y < yMin:
+            yMin = y
+        if y > yMax:
+            yMax = y
+    return xMin, yMin, xMax, yMax
 
 
 def calcIntBounds(array, round=otRound):
@@ -32,7 +43,7 @@ def calcIntBounds(array, round=otRound):
     an optional ``round`` function is passed.
 
     Args:
-        array: A sequence of 2D tuples.
+        array: An iterable of 2D tuples.
         round: A rounding function of type ``f(x: float) -> int``.
 
     Returns:
