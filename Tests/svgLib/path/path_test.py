@@ -83,6 +83,28 @@ class SVGPathTest(object):
             ("endPath", ()),
         ]
 
+    def test_invalid_group_transform(self, caplog):
+        svg = SVGPath.fromstring(b"""<svg>
+          <g transform="matrix(1 0 0 1 10 20)">
+            <g transform="matrix(1 0 0)">
+              <path d="M1 2"/>
+              <path d="M3 4"/>
+            </g>
+          </g>
+        </svg>""")
+        pen = RecordingPen()
+        svg.draw(pen)
+
+        assert pen.value == [
+            ("moveTo", ((11, 22),)),
+            ("endPath", ()),
+            ("moveTo", ((13, 24),)),
+            ("endPath", ()),
+        ]
+        assert caplog.messages == [
+            "Ignoring invalid or unsupported SVG group transform 'matrix(1 0 0)'"
+        ]
+
     def test_nested_group_transforms(self):
         svg = SVGPath.fromstring(
             b"""<svg>

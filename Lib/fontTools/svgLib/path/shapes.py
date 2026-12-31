@@ -1,6 +1,9 @@
+import logging
 import re
 
 from fontTools.misc.transform import Identity, Transform
+
+log = logging.getLogger(__name__)
 
 
 def _prefer_non_zero(*args):
@@ -185,8 +188,10 @@ class PathBuilder(object):
                 try:
                     matrix = matrix.transform(_transform(el.attrib["transform"]))
                 except (NotImplementedError, ValueError):
-                    # Keep ignoring unsupported group transforms as before.
-                    pass
+                    log.warning(
+                        "Ignoring invalid or unsupported SVG group transform %r",
+                        el.attrib["transform"],
+                    )
             else:
                 before = len(self.paths)
                 self.add_path_from_element(el)
