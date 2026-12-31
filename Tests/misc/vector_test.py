@@ -60,6 +60,15 @@ def test_vector_lazy_list_equality():
     assert callable(items.data[1])  # Stop at the first mismatch.
 
 
+def test_vector_ne_not_implemented():
+    v = Vector((1, 2))
+    assert v.__ne__("not a vector") is NotImplemented
+    assert v.__ne__(123) is NotImplemented
+    assert (v != "not a vector") is True
+    assert ("not a vector" != v) is True
+    assert (v != 123) is True
+
+
 def test_deprecated():
     with pytest.warns(
         DeprecationWarning,

@@ -88,7 +88,8 @@ class Vector(tuple):
         return super().__eq__(other)
 
     def __ne__(self, other):
-        return not self.__eq__(other)
+        eq = self.__eq__(other)
+        return NotImplemented if eq is NotImplemented else not eq
 
     def __bool__(self):
         return any(self)
