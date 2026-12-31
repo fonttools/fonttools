@@ -863,6 +863,17 @@ class WOFF2GlyfTable(getTableClass("glyf")):
 
     def reconstruct(self, data, ttFont):
         """Decompile transformed 'glyf' data."""
+        # Advancing a stream should not copy its unread tail for every glyph.
+        try:
+            self._reconstruct(memoryview(data).cast("B"), ttFont)
+        finally:
+            # Drop references to the input and keep the table pickleable.
+            for stream in self.subStreams:
+                view = getattr(self, stream, None)
+                if isinstance(view, memoryview):
+                    setattr(self, stream, view.tobytes())
+
+    def _reconstruct(self, data, ttFont):
         inputDataSize = len(data)
 
         if inputDataSize < woff2GlyfTableFormatSize:
@@ -894,7 +905,7 @@ class WOFF2GlyfTable(getTableClass("glyf")):
         self.bboxBitmap = array.array("B", bboxBitmap)
         self.bboxStream = self.bboxStream[bboxBitmapSize:]
 
-        self.nContourStream = array.array("h", self.nContourStream)
+        self.nContourStream = array.array("h", self.nContourStream.tobytes())
         if sys.byteorder != "big":
             self.nContourStream.byteswap()
         assert len(self.nContourStream) == self.numGlyphs
@@ -929,16 +940,19 @@ class WOFF2GlyfTable(getTableClass("glyf")):
         self.indexFormat = ttFont["head"].indexToLocFormat
 
         for stream in self.subStreams:
-            setattr(self, stream, b"")
+            setattr(self, stream, bytearray())
         bboxBitmapSize = ((self.numGlyphs + 31) >> 5) << 2
         self.bboxBitmap = array.array("B", [0] * bboxBitmapSize)
 
         self.overlapSimpleBitmap = array.array("B", [0] * ((self.numGlyphs + 7) >> 3))
-        for glyphID in range(self.numGlyphs):
-            try:
+        try:
+            for glyphID in range(self.numGlyphs):
                 self._encodeGlyph(glyphID)
-            except NotImplementedError:
-                return None
+        except NotImplementedError:
+            return None
+        finally:
+            for stream in self.subStreams:
+                setattr(self, stream, bytes(getattr(self, stream)))
         hasOverlapSimpleBitmap = any(self.overlapSimpleBitmap)
 
         self.bboxStream = self.bboxBitmap.tobytes() + self.bboxStream
@@ -1007,7 +1021,7 @@ class WOFF2GlyfTable(getTableClass("glyf")):
         instructionStream = self.instructionStream
         instructionLength, glyphStream = unpack255UShort(glyphStream)
         glyph.program = ttProgram.Program()
-        glyph.program.fromBytecode(instructionStream[:instructionLength])
+        glyph.program.fromBytecode(bytes(instructionStream[:instructionLength]))
         self.glyphStream = glyphStream
         self.instructionStream = instructionStream[instructionLength:]
 
@@ -1029,11 +1043,10 @@ class WOFF2GlyfTable(getTableClass("glyf")):
         flagSize = nPoints
         if flagSize > len(self.flagStream):
             raise TTLibError("not enough 'flagStream' data")
-        flagsData = self.flagStream[:flagSize]
+        flags = self.flagStream[:flagSize]
         self.flagStream = self.flagStream[flagSize:]
-        flags = array.array("B", flagsData)
 
-        triplets = array.array("B", self.glyphStream)
+        triplets = self.glyphStream
         nTriplets = len(triplets)
         assert nPoints <= nTriplets
 
@@ -1529,7 +1542,7 @@ def unpack255UShort(data):
     >>> unpack255UShort(struct.pack("BBB", 253, 1, 250))[0]
     506
     """
-    code = byteord(data[:1])
+    code = byteord(data[0] if data else data)
     data = data[1:]
     if code == 253:
         # read two more bytes as an unsigned short
@@ -1541,14 +1554,14 @@ def unpack255UShort(data):
         # read another byte, plus 253 * 2
         if len(data) == 0:
             raise TTLibError("not enough data to unpack 255UInt16")
-        result = byteord(data[:1])
+        result = byteord(data[0])
         result += 506
         data = data[1:]
     elif code == 255:
         # read another byte, plus 253
         if len(data) == 0:
             raise TTLibError("not enough data to unpack 255UInt16")
-        result = byteord(data[:1])
+        result = byteord(data[0])
         result += 253
         data = data[1:]
     else:
