@@ -565,6 +565,15 @@ class ReverseContourPointPen(AbstractPointPen):
             raise PenError("Components must be added before or after contours")
         self.pen.addComponent(glyphName, transform, identifier=identifier, **kwargs)
 
+    def addVarComponent(
+        self, glyphName, transformation, location, identifier=None, **kwargs
+    ):
+        if self.currentContour is not None:
+            raise PenError("VarComponents must be added before or after contours")
+        self.pen.addVarComponent(
+            glyphName, transformation, location, identifier=identifier, **kwargs
+        )
+
 
 class DecomposingPointPen(LogMixin, AbstractPointPen):
     """Implements a 'addComponent' method that decomposes components
