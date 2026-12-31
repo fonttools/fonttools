@@ -840,7 +840,10 @@ class WOFF2GlyfTableTest(unittest.TestCase):
 
     def test_reconstruct_glyf_from_buffer(self):
         glyfTable = WOFF2GlyfTable()
-        glyfTable.reconstruct(memoryview(self.transformedGlyfData), self.font)
+        data = bytearray(self.transformedGlyfData)
+        with memoryview(data) as view:
+            glyfTable.reconstruct(view, self.font)
+        data.clear()
         # No memoryviews should be left on the reconstructed table.
         self.assertEqual(
             copy.deepcopy(glyfTable).compile(self.font), self.tables["glyf"]
@@ -852,9 +855,11 @@ class WOFF2GlyfTableTest(unittest.TestCase):
         self.font.setGlyphOrder(badGlyphOrder)
         data = bytearray(self.transformedGlyfData)
         with self.assertRaisesRegex(ttLib.TTLibError, "incorrect glyphOrder"):
-            glyfTable.reconstruct(data, self.font)
-        # A retained view would keep the caller's bytearray from resizing.
-        data.clear()
+            try:
+                glyfTable.reconstruct(data, self.font)
+            finally:
+                # The traceback is still alive while the caller handles the error.
+                data.clear()
         copy.deepcopy(glyfTable)
 
     def test_reconstruct_glyf_missing_glyphOrder(self):

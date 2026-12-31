@@ -865,7 +865,9 @@ class WOFF2GlyfTable(getTableClass("glyf")):
         """Decompile transformed 'glyf' data."""
         # Advancing a stream should not copy its unread tail for every glyph.
         try:
-            self._reconstruct(memoryview(data).cast("B"), ttFont)
+            # Keep slices off mutable input even if a runtime defers releasing
+            # views until garbage collection. bytes() reuses a bytes input.
+            self._reconstruct(memoryview(bytes(data)), ttFont)
         finally:
             # Drop references to the input and keep the table pickleable.
             for stream in self.subStreams:
