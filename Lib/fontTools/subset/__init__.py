@@ -211,6 +211,13 @@ These options control how additional glyphs are added to the subset.
 --no-retain-all-variation-sequences
   Require variation selectors to be selected explicitly. [default]
 
+--bidi-closure
+  Include Unicode bidi mirrored variants of requested characters
+  (for example, requesting '(' also includes ')'). [default]
+
+--no-bidi-closure
+  Do not include Unicode bidi mirrored variants of requested characters.
+
 --no-layout-closure
   Do not expand glyph set to add glyphs produced by OpenType layout
   features.  Instead, OpenType layout features will be subset to only
