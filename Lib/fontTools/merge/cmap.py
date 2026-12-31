@@ -216,6 +216,47 @@ def computeMegaCmap(merger, cmapTables):
     return fontIndexForGlyph
 
 
+def _trimFormat4Cmap(subtable, font):
+    """Keep the longest sorted BMP prefix of subtable.cmap that fits in format 4."""
+    orig_cmap = subtable.cmap
+    had_data = bool(getattr(subtable, "data", None))
+    if had_data:
+        subtable.data = None
+    nameMap = font.getReverseGlyphMap()
+    if any(g not in nameMap for g in orig_cmap.values()):
+        nameMap = font.getReverseGlyphMap(rebuild=True)
+
+    def _glyph_id(name):
+        if name in nameMap:
+            return nameMap[name]
+        if name.startswith("gid"):
+            try:
+                return int(name[3:])
+            except ValueError:
+                pass
+        return None
+
+    items = [
+        (uni, gid)
+        for uni, gid in sorted(orig_cmap.items())
+        if uni <= 0xFFFF
+        and (gid_num := _glyph_id(gid)) is not None
+        and 0 <= gid_num <= 0xFFFF
+    ]
+    lo = 0
+    hi = len(items) - 1 if not had_data and len(items) == len(orig_cmap) else len(items)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        subtable.cmap = dict(items[:mid])
+        try:
+            subtable.compile(font)
+        except (struct.error, OverflowError):
+            hi = mid - 1
+        else:
+            lo = mid
+    subtable.cmap = dict(items[:lo])
+
+
 def cmapPostMerge(font):
     """Check the generated BMP subtable against the final glyph order."""
     from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
@@ -230,14 +271,14 @@ def cmapPostMerge(font):
             subtable.compile(font)
         except (struct.error, OverflowError):
             # Format 4's length and array offsets are limited to 16 bits.
-            # Keep an empty format-4 subtable alongside format-12 so Windows
-            # still recognizes the font as having a Unicode BMP subtable.
+            # Keep as many sorted BMP mappings as fit alongside format-12 so
+            # Windows Font Viewer and GDI can still load and render BMP text.
             if cmap.getcmap(3, 10) is None:
                 full = CmapSubtable.newSubtable(12)
                 full.platformID, full.platEncID, full.language = 3, 10, 0
                 full.cmap = subtable.cmap
                 cmap.tables.insert(index + 1, full)
-            subtable.cmap = {}
+            _trimFormat4Cmap(subtable, font)
             cmap.numSubTables = len(cmap.tables)
         break
 
