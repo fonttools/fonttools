@@ -1,7 +1,7 @@
 from fontTools import ttLib
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.misc import sstruct
-from fontTools.misc.textTools import bytechr, byteord, tobytes, tostr, safeEval, readHex
+from fontTools.misc.textTools import byteord, tobytes, tostr, safeEval, readHex
 from . import DefaultTable
 import sys
 import struct
@@ -24,6 +24,8 @@ postFormat = """
 """
 
 postFormatSize = sstruct.calcsize(postFormat)
+
+_standardGlyphIndices = {name: i for i, name in enumerate(standardGlyphOrder)}
 
 
 class table__p_o_s_t(DefaultTable.DefaultTable):
@@ -175,7 +177,7 @@ class table__p_o_s_t(DefaultTable.DefaultTable):
         indices = array.array("H")
         extraDict = {}
         extraNames = self.extraNames = [
-            n for n in self.extraNames if n not in standardGlyphOrder
+            n for n in self.extraNames if n not in _standardGlyphIndices
         ]
         for i, name in enumerate(extraNames):
             extraDict[name] = i
@@ -186,8 +188,8 @@ class table__p_o_s_t(DefaultTable.DefaultTable):
                 psName = glyphName
             if psName in extraDict:
                 index = 258 + extraDict[psName]
-            elif psName in standardGlyphOrder:
-                index = standardGlyphOrder.index(psName)
+            elif psName in _standardGlyphIndices:
+                index = _standardGlyphIndices[psName]
             else:
                 index = 258 + len(extraNames)
                 extraDict[psName] = len(extraNames)
@@ -317,7 +319,8 @@ def unpackPStrings(data, n):
 
 
 def packPStrings(strings):
-    data = b""
+    data = bytearray()
     for s in strings:
-        data = data + bytechr(len(s)) + tobytes(s, encoding="latin1")
-    return data
+        data.append(len(s))
+        data.extend(tobytes(s, encoding="latin1"))
+    return bytes(data)
