@@ -1,6 +1,8 @@
 import unittest
 
-from fontTools.pens.basePen import AbstractPen
+from fontTools.misc.transform import DecomposedTransform
+from fontTools.pens.basePen import AbstractPen, PenError
+from fontTools.pens.recordingPen import RecordingPointPen
 from fontTools.pens.pointPen import (
     AbstractPointPen,
     PointToSegmentPen,
@@ -377,6 +379,19 @@ class TestGuessSmoothPointPen(unittest.TestCase):
 
 
 class TestReverseContourPointPen(unittest.TestCase):
+    def test_addVarComponent(self):
+        output = RecordingPointPen()
+        pen = ReverseContourPointPen(output)
+        args = ("A", DecomposedTransform(), {"wght": 0.5})
+        kwargs = {"identifier": "accent", "resetUnspecifiedAxes": True}
+        pen.addVarComponent(*args, **kwargs)
+        self.assertEqual(output.value, [("addVarComponent", args, kwargs)])
+
+        pen.beginPath()
+        with self.assertRaises(PenError):
+            pen.addVarComponent(*args)
+        pen.endPath()
+
     def test_singlePoint(self):
         tpen = _TestPointPen()
         pen = ReverseContourPointPen(tpen)
