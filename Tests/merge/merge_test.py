@@ -12,6 +12,7 @@ import difflib
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -822,10 +823,52 @@ def test_merge_cmap_exceeding_format4_capacity(non_bmp, extra_range):
 
     merged = _merge_and_recompile(fontfiles)
     assert merged.getBestCmap() == expected_cmap
-    actual_uvs = merged["cmap"].getcmap(0, 5).uvsDict
+    cmap_table = merged["cmap"]
+    assert [(t.platformID, t.platEncID, t.format) for t in cmap_table.tables] == [
+        (0, 5, 14),
+        (3, 1, 4),
+        (3, 10, 12),
+    ]
+    format4 = cmap_table.getcmap(3, 1)
+    expected_bmp = sorted((u, g) for u, g in expected_cmap.items() if u <= 0xFFFF)
+    assert 0 < len(format4.cmap) < len(expected_bmp)
+    assert format4.cmap == dict(expected_bmp[: len(format4.cmap)])
+    probe = ttLib.getTableModule("cmap").CmapSubtable.newSubtable(4)
+    probe.platformID, probe.platEncID, probe.language = 3, 1, 0
+    probe.cmap = dict(expected_bmp[: len(format4.cmap) + 1])
+    with pytest.raises((struct.error, OverflowError)):
+        probe.compile(merged)
+    assert cmap_table.getcmap(3, 10).cmap == expected_cmap
+    actual_uvs = cmap_table.getcmap(0, 5).uvsDict
     assert {selector: dict(mappings) for selector, mappings in actual_uvs.items()} == {
         0xFE0F: dict(expected_uvs)
     }
+
+
+def test_merge_cmap_exceeding_format4_preserves_ascii():
+    fontfiles = []
+    expected_cmap = {}
+    for first_gid, start in [(0x20, 0x800), (0x40, 0x800 + 20000)]:
+        font = ttLib.TTFont(_make_fontfile_with_glyphs(first_gid, 3))
+        font.ensureDecompiled()
+        glyphs = font.getGlyphOrder()[1:]
+        cmap = {start + i: glyphs[i % 2] for i in range(20000)}
+        if first_gid == 0x20:
+            cmap.update({cp: glyphs[cp % 2] for cp in range(0x20, 0x7F)})
+        fb = FontBuilder(font=font)
+        fb.setupCharacterMap(cmap)
+        fb.setupOS2()
+        fb.setupPost()
+        fontfiles.append(_compile(font))
+        expected_cmap.update(cmap)
+
+    merged = _merge_and_recompile(fontfiles)
+    cmap_table = merged["cmap"]
+    format4 = cmap_table.getcmap(3, 1)
+    assert format4 is not None
+    for cp in range(0x20, 0x7F):
+        assert format4.cmap[cp] == expected_cmap[cp]
+    assert cmap_table.getcmap(3, 10).cmap == expected_cmap
 
 
 @pytest.mark.parametrize("reverse_order", [False, True])
