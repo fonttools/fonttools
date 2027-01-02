@@ -301,14 +301,14 @@ def _extractSubSpace(
                     "Limiting axis ranges used in <mapping> elements not supported: %s",
                     axis.name,
                 )
-                continue
-
-        mappings.append(
-            AxisMappingDescriptor(
-                inputLocation=mapping.inputLocation,
-                outputLocation=mapping.outputLocation,
+                break
+        else:
+            mappings.append(
+                AxisMappingDescriptor(
+                    inputLocation=mapping.inputLocation,
+                    outputLocation=mapping.outputLocation,
+                )
             )
-        )
 
     # Don't include STAT info
     # subDoc.locationLabels = doc.locationLabels

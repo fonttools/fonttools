@@ -650,3 +650,34 @@ def test_split_discrete_axis_source_outside_values_warns(caplog):
         "Source 'BadItalic' has location outside the document's axes, dropping"
         in matching_warnings[0].getMessage()
     )
+
+
+def test_split_drops_mapping_with_limited_axis_range(caplog):
+    from fontTools.designspaceLib import AxisMappingDescriptor
+
+    doc = DesignSpaceDocument()
+    doc.addAxisDescriptor(
+        name="Weight", tag="wght", minimum=100, default=400, maximum=900
+    )
+    doc.axisMappings.append(
+        AxisMappingDescriptor(
+            inputLocation={"Weight": 100},
+            outputLocation={"Weight": 150},
+        )
+    )
+    doc.addVariableFontDescriptor(
+        name="SubsetVF",
+        filename="SubsetVF.ttf",
+        axisSubsets=[
+            RangeAxisSubsetDescriptor(name="Weight", userMinimum=400, userMaximum=900)
+        ],
+    )
+    with caplog.at_level(logging.ERROR, logger="fontTools.designspaceLib.split"):
+        sub_docs = list(splitVariableFonts(doc))
+    assert len(sub_docs) == 1
+    assert sub_docs[0][1].axisMappings == []
+    assert any(
+        "Limiting axis ranges used in <mapping> elements not supported"
+        in r.getMessage()
+        for r in caplog.records
+    )
