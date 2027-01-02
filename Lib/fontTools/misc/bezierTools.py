@@ -1321,6 +1321,16 @@ def _curve_curve_intersections_t(
     bounds1 = _curve_bounds(curve1)
     bounds2 = _curve_bounds(curve2)
 
+    # Splitting a curve with extreme (but finite) coordinates can overflow
+    # to inf/NaN in the parameter computation. Bounds containing such
+    # values would make sectRect report an intersection at every level
+    # (comparisons with NaN are always false) and the area test below
+    # never fire, so the recursion would not terminate -- in the
+    # Cython build that overflows the native stack and crashes the
+    # interpreter. Bail out on branches whose bounds are not finite.
+    if not all(math.isfinite(v) for v in bounds1 + bounds2):
+        return []
+
     if not range1:
         range1 = (0.0, 1.0)
     if not range2:

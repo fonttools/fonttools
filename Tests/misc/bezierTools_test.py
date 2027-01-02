@@ -278,6 +278,16 @@ def test_intersections_linelike():
     assert pt == (0.0, 0.5)
 
 
+# see https://github.com/fonttools/fonttools/issues/4166
+def test_curve_curve_intersections_extreme_coordinates():
+    # Splitting the first curve overflows to NaN; the subdivision must
+    # terminate instead of recursing until the interpreter crashes.
+    extent = 1e308
+    curve1 = ((extent, -extent), (0.0, 0.0), (-extent, extent))
+    curve2 = ((0.0, 0.0), (1.0, 1.0), (2.0, 0.0))
+    assert curveCurveIntersections(curve1, curve2) == []
+
+
 # see https://github.com/fonttools/fonttools/issues/3962
 def test_linelike_curve_curve_regression():
     seg1 = [(330, -1), (337, -1), (344, -1), (351, -1)]
