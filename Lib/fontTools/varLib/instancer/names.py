@@ -44,6 +44,105 @@ def getVariationNameIDs(varfont):
     return {nameID for nameID in used if nameID > 255}
 
 
+def _referencedNameIDs(varfont):
+    # Like getVariationNameIDs, but without dropping reserved nameIDs:
+    # fvar instances and STAT entries may legitimately reference nameIDs
+    # such as 2 or 17, and those references matter here.
+    used = set()
+    if "fvar" in varfont:
+        fvar = varfont["fvar"]
+        for axis in fvar.axes:
+            used.add(axis.axisNameID)
+        for instance in fvar.instances:
+            used.add(instance.subfamilyNameID)
+            if instance.postscriptNameID != 0xFFFF:
+                used.add(instance.postscriptNameID)
+    if "STAT" in varfont:
+        stat = varfont["STAT"].table
+        for axis in stat.DesignAxisRecord.Axis if stat.DesignAxisRecord else ():
+            used.add(axis.AxisNameID)
+        for value in stat.AxisValueArray.AxisValue if stat.AxisValueArray else ():
+            used.add(value.ValueNameID)
+        elidedFallbackNameID = getattr(stat, "ElidedFallbackNameID", None)
+        if elidedFallbackNameID is not None:
+            used.add(elidedFallbackNameID)
+    return used
+
+
+def _snapshotReferencedNameRecords(varfont):
+    # Copy every name record whose nameID is referenced by fvar or STAT,
+    # including reserved nameIDs (e.g. 2 or 17) that a named instance may
+    # legitimately point at. updateNameTable rewrites or removes some of
+    # these records to describe the new default instance; the snapshot lets
+    # us restore the original strings for the entries that still use them.
+    nametable = varfont["name"]
+    return {
+        nameID: [deepcopy(r) for r in nametable.names if r.nameID == nameID]
+        for nameID in _referencedNameIDs(varfont)
+        if any(r.nameID == nameID for r in nametable.names)
+    }
+
+
+def _recordStrings(records):
+    strings = {}
+    for record in records:
+        key = (record.platformID, record.platEncID, record.langID)
+        try:
+            strings[key] = record.toUnicode()
+        except Exception:
+            strings[key] = record.string
+    return strings
+
+
+def _remapVariationNameID(varfont, oldNameID, newNameID):
+    if "fvar" in varfont:
+        fvar = varfont["fvar"]
+        for axis in fvar.axes:
+            if axis.axisNameID == oldNameID:
+                axis.axisNameID = newNameID
+        for instance in fvar.instances:
+            if instance.subfamilyNameID == oldNameID:
+                instance.subfamilyNameID = newNameID
+            if instance.postscriptNameID == oldNameID:
+                instance.postscriptNameID = newNameID
+    if "STAT" in varfont:
+        stat = varfont["STAT"].table
+        for axis in stat.DesignAxisRecord.Axis if stat.DesignAxisRecord else ():
+            if axis.AxisNameID == oldNameID:
+                axis.AxisNameID = newNameID
+        for value in stat.AxisValueArray.AxisValue if stat.AxisValueArray else ():
+            if value.ValueNameID == oldNameID:
+                value.ValueNameID = newNameID
+        if getattr(stat, "ElidedFallbackNameID", None) == oldNameID:
+            stat.ElidedFallbackNameID = newNameID
+
+
+def _restoreReferencedNameRecords(varfont, snapshot):
+    # If updating the name table removed or overwrote records that fvar or
+    # STAT entries still reference (their string described that instance or
+    # axis value, not the new default), re-add the original records under a
+    # fresh user-defined nameID and point the references at it, so no
+    # reference is left dangling or silently changes meaning.
+    nametable = varfont["name"]
+    referenced = _referencedNameIDs(varfont)
+    usedNameIDs = {r.nameID for r in nametable.names}
+    for oldNameID, records in snapshot.items():
+        if oldNameID not in referenced:
+            continue
+        current = [r for r in nametable.names if r.nameID == oldNameID]
+        if _recordStrings(current) == _recordStrings(records):
+            continue
+        newNameID = 256
+        while newNameID in usedNameIDs:
+            newNameID += 1
+        usedNameIDs.add(newNameID)
+        for record in records:
+            newRecord = deepcopy(record)
+            newRecord.nameID = newNameID
+            nametable.names.append(newRecord)
+        _remapVariationNameID(varfont, oldNameID, newNameID)
+
+
 @contextmanager
 def pruningUnusedNames(varfont):
     from . import log
@@ -128,7 +227,9 @@ def updateNameTable(varfont, axisLimits):
         v for v in axisValueTables if not v.Flags & ELIDABLE_AXIS_VALUE_NAME
     ]
     axisValueTables = _sortAxisValues(axisValueTables)
+    snapshot = _snapshotReferencedNameRecords(varfont)
     _updateNameRecords(varfont, axisValueTables)
+    _restoreReferencedNameRecords(varfont, snapshot)
 
 
 def checkAxisValuesExist(stat, axisValues, axisCoords):
