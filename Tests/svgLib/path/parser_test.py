@@ -619,3 +619,50 @@ def test_invalid_arc_argument_value():
     cause = e.value.__cause__
     assert isinstance(cause, ValueError)
     assert "Invalid argument for 'sweep-flag' parameter: '-2.0'" in str(cause)
+
+
+@pytest.mark.parametrize(
+    "pathdef, expected",
+    [
+        # leading zeros are part of the number (SVG 1.1 path BNF)
+        (
+            "M 01 02 L 003 004",
+            [
+                ("moveTo", ((1.0, 2.0),)),
+                ("lineTo", ((3.0, 4.0),)),
+                ("endPath", ()),
+            ],
+        ),
+        # a decimal point with no fraction digits may precede an exponent
+        (
+            "M 1.e2 0",
+            [
+                ("moveTo", ((100.0, 0.0),)),
+                ("endPath", ()),
+            ],
+        ),
+        # a trailing decimal point is a single number
+        (
+            "M 6. -6.e-5",
+            [
+                ("moveTo", ((6.0, -6e-05),)),
+                ("endPath", ()),
+            ],
+        ),
+    ],
+)
+def test_svg_number_grammar(pathdef, expected):
+    pen = RecordingPen()
+    parse_path(pathdef, pen)
+    assert pen.value == expected
+
+
+@pytest.mark.parametrize("sep", ["\n", "\r", "\r\n"])
+def test_arc_flags_separated_by_newlines(sep):
+    pen = ArcRecordingPen()
+    parse_path(f"M 0 0 A 5 5 0 0{sep}1 10 10", pen)
+    assert pen.value == [
+        ("moveTo", ((0.0, 0.0),)),
+        ("arcTo", (5.0, 5.0, 0.0, False, True, (10.0, 10.0))),
+        ("endPath", ()),
+    ]
