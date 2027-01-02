@@ -155,7 +155,16 @@ def _add_fvar(font, axes, instances: List[InstanceDescriptor]):
 
         if psname is not None:
             psname = tostr(psname)
-            inst.postscriptNameID = nameTable.addName(psname, platforms=platforms)
+            if (
+                inst.coordinates == default_coordinates
+                and nameTable.getDebugName(6) == psname
+            ):
+                # The instance at the default location reuses name ID 6 for
+                # its PostScript name, as required by the fvar spec, see:
+                # https://github.com/fonttools/fonttools/issues/873
+                inst.postscriptNameID = 6
+            else:
+                inst.postscriptNameID = nameTable.addName(psname, platforms=platforms)
         fvar.instances.append(inst)
 
     assert "fvar" not in font
