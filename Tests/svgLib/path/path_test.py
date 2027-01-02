@@ -50,6 +50,25 @@ class SVGPathTest(object):
 
         assert pen.value == EXPECTED_PEN_COMMANDS
 
+    def test_circle_and_ellipse_are_closed(self):
+        from fontTools.pens.pointPen import SegmentToPointPen
+        from fontTools.pens.recordingPen import RecordingPointPen
+
+        for shape in ('<circle r="30"/>', '<ellipse rx="20" ry="10"/>'):
+            pen = RecordingPen()
+            SVGPath.fromstring(shape).draw(pen)
+            assert pen.value[-1] == ("closePath", ()), shape
+
+            point_pen = RecordingPointPen()
+            pen.replay(SegmentToPointPen(point_pen, guessSmooth=False))
+            point_types = [
+                args[1] for op, args, _ in point_pen.value if op == "addPoint"
+            ]
+            assert len(point_types) == 12
+            assert point_types.count("curve") == 4
+            assert point_types[0] == "curve"
+            assert "move" not in point_types
+
     def test_xml_comment_ignored(self):
         svg_with_comment = b"""\
 <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
