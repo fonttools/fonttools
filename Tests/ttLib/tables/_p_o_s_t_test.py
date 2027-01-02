@@ -3,6 +3,7 @@ import unittest
 from fontTools.misc.testTools import FakeFont, getXML, parseXML
 from fontTools.misc.textTools import deHexStr, hexStr
 from fontTools.ttLib import newTable
+from fontTools.ttLib.tables._p_o_s_t import packPStrings
 
 POST_FORMAT_2_0_DATA = deHexStr(
     "0002 0000 "  # Version=2.0
@@ -80,6 +81,24 @@ class postTest(unittest.TestCase):
         self.assertEqual(
             table.getGlyphOrder(), ["glyph00000", "glyph00001", "glyph00002"]
         )
+
+    def test_format_2_standard_and_extra_names(self):
+        font = FakeFont([".notdef", "dcroat", "A.alt", "caf\xe9", "new.name"])
+        font["maxp"] = FakeMaxp(5)
+        table = newTable("post")
+        table.mapping = {"A.alt": "A"}
+        table.extraNames = ["A", "caf\xe9", "dcroat"]
+        expected = deHexStr(
+            "0005 0000 0101 0024 0102 0103 04636166E9 086E65772E6E616D65"
+        )
+        self.assertEqual(table.encode_format_2_0(font), expected)
+        self.assertEqual(table.extraNames, ["caf\xe9", "new.name"])
+        self.assertEqual(table.encode_format_2_0(font), expected)
+
+    def test_pack_pstrings_length(self):
+        self.assertEqual(packPStrings(["", "x" * 255]), b"\x00\xff" + b"x" * 255)
+        with self.assertRaises(ValueError):
+            packPStrings(["x" * 256])
 
     def test_format_4_duplicate_codes(self):
         data = deHexStr("0004 0000") + bytes(28) + deHexStr("FFFF 0041 0041 4E00 4E00")
