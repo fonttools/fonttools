@@ -275,6 +275,23 @@ class GlyfTableTest(unittest.TestCase):
         ):
             glyph_A.getCoordinates(glyphSet)
 
+    def test_expand_malformedGlyphData(self):
+        # Malformed flag/coordinate data must raise TTLibError, not raw
+        # IndexError/struct.error. https://github.com/fonttools/fonttools/issues/4375
+        header = struct.pack(">hhhhh", 1, 0, 0, 0, 0)
+        # flag data exhausted: 5 coordinates promised, only one flag byte
+        data = header + struct.pack(">H", 4) + struct.pack(">H", 0) + b"\x01"
+        with self.assertRaisesRegex(TTLibError, "not enough 'glyf' table data"):
+            Glyph(data).expand(None)
+        # repeat count overruns the flag array: 2 coordinates, repeat of 3
+        data = header + struct.pack(">H", 1) + struct.pack(">H", 0) + b"\x09\x02"
+        with self.assertRaisesRegex(TTLibError, "too many 'glyf' flags"):
+            Glyph(data).expand(None)
+        # coordinate data truncated after the flags
+        data = header + struct.pack(">H", 1) + struct.pack(">H", 0) + b"\x01\x01"
+        with self.assertRaisesRegex(TTLibError, "not enough 'glyf' table data"):
+            Glyph(data).expand(None)
+
     def _makeComponentGlyph(self, glyphSet, name, ref, dx, dy):
         pen = TTGlyphPen(glyphSet)
         pen.addComponent(ref, (1, 0, 0, 1, dx, dy))
