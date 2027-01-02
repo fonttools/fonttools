@@ -406,6 +406,47 @@ class InstantiateGvarTest(object):
         glyph.recalcBounds(saved["glyf"])
         assert stored_bounds == (glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax)
 
+    @pytest.mark.parametrize("implicit", [False, True])
+    @pytest.mark.parametrize(
+        "location, expected",
+        [({"wdth": 70}, 274), ({"wdth": (70, 85, 100)}, 298), ({"wdth": 100}, 322)],
+    )
+    def test_advance_from_HVAR(self, varfont, implicit, location, expected):
+        # Remove the gvar data of a glyph whose advance varies in HVAR
+        varfont["gvar"].variations["hyphen"] = []
+        hvar = varfont["HVAR"].table
+        if implicit:
+            varData = hvar.VarStore.VarData[0]
+            varData.Item = [
+                varData.Item[hvar.AdvWidthMap.mapping[g] & 0xFFFF]
+                for g in varfont.getGlyphOrder()
+            ]
+            varData.ItemCount = len(varData.Item)
+            hvar.AdvWidthMap = None
+
+        instance = instancer.instantiateVariableFont(varfont, {"wght": 400, **location})
+
+        assert instance["hmtx"]["hyphen"] == (expected, 40)
+
+    def test_advance_from_VVAR(self, varfont):
+        varfont["gvar"].variations["hyphen"] = []
+        varfont["VVAR"] = ttLib.newTable("VVAR")
+        vvar = varfont["VVAR"].table = otTables.VVAR()
+        vvar.Version = 0x00010000
+        vvar.VarStore = builder.buildVarStore(
+            builder.buildVarRegionList([{"wdth": (-1, -1, 0)}], ["wght", "wdth"]),
+            [builder.buildVarData([0], [[0], [-40]], optimize=False)],
+        )
+        mapping = {g: int(g == "hyphen") for g in varfont.getGlyphOrder()}
+        vvar.AdvHeightMap = builder.buildVarIdxMap(
+            list(mapping.values()), varfont.getGlyphOrder()
+        )
+        vvar.TsbMap = vvar.BsbMap = vvar.VOrgMap = None
+
+        instance = instancer.instantiateVariableFont(varfont, {"wght": 400, "wdth": 70})
+
+        assert instance["vmtx"]["hyphen"] == (496, 229)
+
     def test_composite_glyph_not_in_gvar(self, varfont):
         """The 'minus' glyph is a composite glyph, which references 'hyphen' as a
         component, but has no tuple variations in gvar table, so the component offset
@@ -433,6 +474,10 @@ class InstantiateGvarTest(object):
         assert minusCoords == [(0, 0), (0, 0), (422, 0), (0, 536), (0, 0)]
         assert hmtx["minus"] == (422, 40)
         assert vmtx["minus"] == (536, 229)
+
+        # HVAR must agree that the advance of 'minus' does not vary
+        advWidthMap = varfont["HVAR"].table.AdvWidthMap.mapping
+        advWidthMap["minus"] = advWidthMap["space"]
 
         location = instancer.NormalizedAxisLimits(wght=-1.0, wdth=-1.0)
 
