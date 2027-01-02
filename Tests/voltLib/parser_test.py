@@ -35,6 +35,15 @@ class ParserTest(unittest.TestCase):
             (".notdef", 0, None, "BASE", None),
         )
 
+    def test_def_glyph_duplicate(self):
+        with self.assertRaisesRegex(
+            VoltLibError, r'Glyph "a" \(gid 2\) already defined'
+        ):
+            self.parse(
+                'DEF_GLYPH "a" ID 1 TYPE BASE END_GLYPH\n'
+                'DEF_GLYPH "a" ID 2 TYPE BASE END_GLYPH'
+            )
+
     def test_def_glyph_base_with_unicode(self):
         [def_glyph] = self.parse(
             'DEF_GLYPH "space" ID 3 UNICODE 32 TYPE BASE END_GLYPH'
@@ -427,6 +436,21 @@ class ParserTest(unittest.TestCase):
                 "END_LANGSYS\n"
                 "END_SCRIPT"
             ).statements
+
+    def test_langsys_duplicate_lang_case_insensitive(self):
+        with self.assertRaisesRegex(
+            VoltLibError,
+            'Language "DFLT" already defined in script "DFLT", '
+            "language tags are case insensitive",
+        ):
+            self.parse(
+                'DEF_SCRIPT NAME "Default" TAG "DFLT"\n'
+                'DEF_LANGSYS NAME "Default" TAG "dflt"\n'
+                "END_LANGSYS\n"
+                'DEF_LANGSYS NAME "Default" TAG "DFLT"\n'
+                "END_LANGSYS\n"
+                "END_SCRIPT"
+            )
 
     def test_langsys_lang_in_separate_scripts(self):
         [langsys1, langsys2] = self.parse(
