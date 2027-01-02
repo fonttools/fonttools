@@ -52,9 +52,7 @@ class SVGPath(object):
         if self.transform:
             pen = TransformPen(pen, self.transform)
         pb = PathBuilder()
-        # xpath | doesn't seem to reliable work so just walk it
-        for el in self.root.iter():
-            pb.add_path_from_element(el)
+        pb.add_paths_from_tree(self.root)
         original_pen = pen
         for path, transform in zip(pb.paths, pb.transforms):
             if transform:
