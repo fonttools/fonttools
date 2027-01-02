@@ -15,12 +15,13 @@ from fontTools.pens.basePen import NullPen
 from fontTools.misc.loggingTools import Timer
 from fontTools.misc.cliTools import makeOutputFileName
 from fontTools.subset.util import _add_method, _uniq_sort
+from fontTools.subset._shaper_splits import SHAPER_SPLITS
 from fontTools.subset.cff import *
 from fontTools.subset.svg import *
 from fontTools.varLib import varStore, multiVarStore  # For monkey-patching
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.ttLib.tables._n_a_m_e import NameRecordVisitor, makeName
-from fontTools.unicodedata import mirrored
+from fontTools.unicodedata import mirrored, normalize
 import sys
 import struct
 import array
@@ -3204,8 +3205,7 @@ def prune_post_subset(self, font, options):
     return True
 
 
-def _cmap_add_bidi_mirroring(s):
-    # Closure unicodes, which for now is pulling in bidi mirrored variants
+def _cmap_prepare_unicodes(s, cmaps):
     if s.options.bidi_closure:
         additional_unicodes = set()
         for u in s.unicodes_requested:
@@ -3214,8 +3214,60 @@ def _cmap_add_bidi_mirroring(s):
                 additional_unicodes.add(mirror_u)
         s.unicodes_requested.update(additional_unicodes)
 
+    # The same mappings must survive both glyph closure and cmap pruning.
+    # Unlike explicit requests, implicit components may be missing (#615).
+    unicodes = s.unicodes_requested
+    components = set()
+    syllables = set()
+    for u in unicodes:
+        if u in SHAPER_SPLITS:
+            components.update(SHAPER_SPLITS[u])
+        elif 0xAC00 <= u <= 0xD7A3:
+            syllables.add(u)
+    if syllables:
+        components.update(
+            _hangul_jamo(syllables, unicodes, cmaps, s.orig_glyph_order[0])
+        )
+    s.unicodes_to_retain = (
+        unicodes if components.issubset(unicodes) else unicodes | components
+    )
+
+
+def _hangul_jamo(syllables, unicodes, cmaps, notdef):
+    # See preprocess_text_hangul in HarfBuzz's hb-ot-shaper-hangul.cc.
+    # HarfBuzz can split a missing syllable, or an LV syllable followed by
+    # a trailing jamo. Subsetting has a set of characters, not their order.
+    mappings = [
+        [t.cmap for t in cmap.tables if t.isUnicode() and t.format not in (14, 15)]
+        for cmap in cmaps
+    ]
+
+    def always_covered(u):
+        # One subtable with the syllable must not hide a split in another.
+        # Either DMAP or its cmap fallback can guarantee coverage.
+        return any(
+            group and all(m.get(u, notdef) != notdef for m in group)
+            for group in mappings
+        )
+
+    def available(u):
+        return any(m.get(u, notdef) != notdef for group in mappings for m in group)
+
+    trailing = {u for u in unicodes if 0x11A8 <= u <= 0x11FF or 0xD7CB <= u <= 0xD7FB}
+    for u in syllables:
+        if always_covered(u):
+            if (u - 0xAC00) % 28 != 0 or not trailing:
+                continue
+            # No split if the original font always composes LV + T.
+            if all(t <= 0x11C2 and always_covered(u + t - 0x11A7) for t in trailing):
+                continue
+        jamo = [ord(c) for c in normalize("NFD", chr(u))]
+        if all(available(c) for c in jamo):
+            yield from jamo
+
 
 def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
+    unicodes = s.unicodes_to_retain
     tables = [t for t in self.tables if t.isUnicode()]
     matched_unicodes = set()
     covered_unicodes = None
@@ -3234,8 +3286,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
                 matches = [
                     (u, g)
                     for u, g in cmap
-                    if u in s.unicodes_requested
-                    and (varSelector, u) not in excluded_uvs
+                    if u in unicodes and (varSelector, u) not in excluded_uvs
                 ]
                 # Glyph zero is a miss, so it must not suppress cmap fallback
                 # when this is DMAP. None denotes a default UVS and is a match.
@@ -3253,7 +3304,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
             )
         else:
             cmap = table.cmap
-            intersection = s.unicodes_requested.intersection(cmap.keys())
+            intersection = unicodes.intersection(cmap.keys())
             intersection.difference_update(excluded_unicodes)
             if self.tableTag == "DMAP":
                 # Glyph zero is a miss, not a replacement for cmap fallback.
@@ -3274,7 +3325,7 @@ def _cmap_closure_glyphs(self, s, excluded_unicodes=(), excluded_uvs=()):
 
 @_add_method(ttLib.getTableClass("cmap"))
 def closure_glyphs(self, s):
-    _cmap_add_bidi_mirroring(s)
+    _cmap_prepare_unicodes(s, [self])
     matched_unicodes, _, _ = _cmap_closure_glyphs(self, s)
 
     # Calculate unicodes_missing
@@ -3282,7 +3333,7 @@ def closure_glyphs(self, s):
 
 
 def _closure_glyphs_cmap_and_dmap(font, s):
-    _cmap_add_bidi_mirroring(s)
+    _cmap_prepare_unicodes(s, [font[tag] for tag in ("DMAP", "cmap") if tag in font])
 
     dmap_unicodes = set()
     dmap_uvs = set()
@@ -3324,7 +3375,8 @@ def prune_pre_subset(self, font, options):
 
 @_add_method(ttLib.getTableClass("cmap"))
 def subset_glyphs(self, s):
-    s.glyphs = None  # We use s.glyphs_requested and s.unicodes_requested only
+    s.glyphs = None
+    unicodes = s.unicodes_to_retain
     is_cmap = self.tableTag == "cmap"
     excluded_unicodes = getattr(s, "unicodes_dmaped", ()) if is_cmap else ()
     excluded_uvs = getattr(s, "uvs_dmaped", ()) if is_cmap else ()
@@ -3348,7 +3400,7 @@ def subset_glyphs(self, s):
                     (u, g)
                     for u, g in l
                     if g in s.glyphs_requested
-                    or (u in s.unicodes_requested and (v, u) not in excluded_uvs)
+                    or (u in unicodes and (v, u) not in excluded_uvs)
                 ]
                 for v, l in t.uvsDict.items()
                 if s.options.retain_all_variation_sequences or v in s.unicodes_requested
@@ -3361,7 +3413,7 @@ def subset_glyphs(self, s):
                 if (is_cmap or g != s.orig_glyph_order[0])
                 and (
                     g in s.glyphs_requested
-                    or (u in s.unicodes_requested and u not in excluded_unicodes)
+                    or (u in unicodes and u not in excluded_unicodes)
                 )
             }
             # Collect format 12 tables that hold only basic multilingual plane

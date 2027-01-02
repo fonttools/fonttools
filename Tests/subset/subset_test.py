@@ -1522,7 +1522,7 @@ class SubsetTest:
         assert subsetfont.getBestCmap() == {0x61: "a"}
 
     def _make_cmap_font(self, tables):
-        glyph_order = [".notdef", "a", "b"]
+        glyph_order = [".notdef", "a", "b", "c", "d", "e", "f"]
         fb = FontBuilder(1000, isTTF=True)
         fb.setupGlyphOrder(glyph_order)
         fb.setupCharacterMap({})
@@ -1540,6 +1540,131 @@ class SubsetTest:
         table.platformID, table.platEncID, table.language = platformID, platEncID, 0
         table.cmap = cmap
         return table
+
+    @pytest.mark.parametrize(
+        "codepoint, components",
+        [
+            (0x0E33, (0x0E4D, 0x0E32)),  # Thai SARA AM
+            (0x0EB3, (0x0ECD, 0x0EB2)),  # Lao AM
+            (0x17BE, (0x17C1,)),  # Khmer: splits into U+17C1 and itself
+            (0x17BF, (0x17C1,)),
+            (0x17C0, (0x17C1,)),
+            (0x17C4, (0x17C1,)),
+            (0x17C5, (0x17C1,)),
+            (0x09CB, (0x09C7, 0x09BE)),  # Bengali
+            (0x09DC, (0x09A1, 0x09BC)),  # Bengali with the bng3 tag (USE)
+            (0x0958, (0x0915, 0x093C)),  # Devanagari
+            (0x1026, (0x1025, 0x102E)),  # Myanmar
+            (0x0CCB, (0x0CCA, 0x0CD5, 0x0CC6, 0x0CC2)),  # Kannada, two levels
+            (0x0DDD, (0x0DDC, 0x0DCA, 0x0DD9, 0x0DCF)),  # Sinhala
+            (0x0F73, (0x0F71, 0x0F72)),  # Tibetan
+            (0x1112E, (0x11131, 0x11127)),  # Chakma
+            (0x16126, (0x16121, 0x1611E, 0x1611F)),  # Gurung Khema (Unicode 16)
+        ],
+    )
+    def test_cmap_shaper_splits(self, codepoint, components):
+        expected = {u: "abcde"[i] for i, u in enumerate((codepoint, *components))}
+        table = self._cmap_subtable(12, 3, 10, {**expected, 0x41: "f"})
+        font = self._make_cmap_font([table])
+        subsetter = subset.Subsetter(options=subset.Options(glyph_names=True))
+        subsetter.populate(text=chr(codepoint))
+        subsetter.subset(font)
+
+        data = io.BytesIO()
+        font.save(data)
+        data.seek(0)
+        saved = TTFont(data)
+        assert saved.getBestCmap() == expected
+        assert set(saved.getGlyphOrder()) == {".notdef", *expected.values()}
+
+    def test_cmap_shaper_split_partial_decomposition(self):
+        # A font may support the first split but not the second.
+        cmap = {0x0CCB: "a", 0x0CCA: "b", 0x0CD5: "c"}
+        font = self._make_cmap_font([self._cmap_subtable(4, 3, 1, cmap.copy())])
+        subsetter = subset.Subsetter(
+            options=subset.Options(ignore_missing_unicodes=False)
+        )
+        subsetter.populate(unicodes=[0x0CCB])
+        subsetter.subset(font)
+        assert font.getBestCmap() == cmap
+        assert subsetter.unicodes_requested == {0x0CCB}
+
+    def test_cmap_shaper_splits_not_general_normalization(self):
+        cmap = {
+            0x00E9: "a",
+            0x0065: "b",
+            0x0301: "c",
+            0xFB01: "d",
+            0x66: "e",
+            0x69: "f",
+        }
+        font = self._make_cmap_font([self._cmap_subtable(4, 3, 1, cmap)])
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=[0x00E9, 0xFB01])
+        subsetter.subset(font)
+        assert font.getBestCmap() == {0x00E9: "a", 0xFB01: "d"}
+
+    @pytest.mark.parametrize(
+        "requested, expected",
+        [
+            # No split when the syllable is available.
+            ([0xAC00], {0xAC00}),
+            # A missing syllable can be rendered from its jamo.
+            ([0xAC01], {0x1100, 0x1161, 0x11A8}),
+            # Trailing consonants that can't combine can force an LV split.
+            ([0xAC00, 0x11A8], {0x1100, 0x1161, 0xAC00, 0x11A8}),
+            ([0xAC00, 0x11C3], {0x1100, 0x1161, 0xAC00, 0x11C3}),
+            # A missing syllable without a complete set of jamo can't split.
+            ([0xAC00, 0xAC02], {0xAC00}),
+        ],
+    )
+    def test_cmap_hangul_split(self, requested, expected):
+        cmap = {0xAC00: "a", 0x1100: "b", 0x1161: "c", 0x11A8: "d", 0x11C3: "e"}
+        font = self._make_cmap_font([self._cmap_subtable(4, 3, 1, cmap)])
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=requested)
+        subsetter.subset(font)
+        assert set(font.getBestCmap()) == expected
+        assert subsetter.unicodes_missing == set(requested) - expected
+
+    @pytest.mark.parametrize("use_dmap", [False, True])
+    def test_cmap_hangul_split_alternate_subtable(self, use_dmap):
+        # Only the BMP subtable has the syllable. A consumer selecting the
+        # full Unicode subtable needs both jamo from cmap instead.
+        jamo = {0x1100: "a", 0x1161: "b"}
+        font = self._make_cmap_font(
+            [self._cmap_subtable(12, 3, 10, {**jamo, 0x41: "c"})]
+        )
+        bmp = self._cmap_subtable(4, 3, 1, {0xAC00: "d"})
+        if use_dmap:
+            font["DMAP"] = newTable("DMAP")
+            font["DMAP"].tableVersion = 0
+            font["DMAP"].tables = [bmp, self._cmap_subtable(12, 3, 10, {0x41: "c"})]
+        else:
+            font["cmap"].tables.append(bmp)
+
+        subsetter = subset.Subsetter()
+        subsetter.populate(unicodes=[0xAC00, 0x41])
+        subsetter.subset(font)
+        assert font.getBestCmap() == {**jamo, 0x41: "c"}
+        assert bmp.cmap == {0xAC00: "d"}
+
+    def test_cmap_sara_am_missing_component(self):
+        # A missing component isn't a missing requested character.
+        cmap = {0x0E33: "a", 0x0E32: "b"}
+        font = self._make_cmap_font([self._cmap_subtable(4, 3, 1, cmap)])
+        options = subset.Options(ignore_missing_unicodes=False)
+        subsetter = subset.Subsetter(options=options)
+        subsetter.populate(unicodes=[0x0E33])
+        subsetter.subset(font)
+        assert font.getBestCmap() == cmap
+
+        # The same missing component must still fail an explicit request.
+        subsetter = subset.Subsetter(options=options)
+        subsetter.populate(unicodes=[0x0E33, 0x0E4D])
+        with pytest.raises(subset.Subsetter.MissingUnicodesSubsettingError):
+            subsetter.subset(font)
+        assert subsetter.unicodes_missing == {0x0E4D}
 
     def test_cmap_format12_kept_when_format4_exists(self):
         # An existing format 4 subtable for the same encoding, even with a
