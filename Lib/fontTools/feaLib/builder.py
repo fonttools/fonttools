@@ -956,8 +956,9 @@ class Builder(object):
         table.LookupList = otTables.LookupList()
         table.LookupList.Lookup = self.buildLookups_(tag)
 
-        # Build a table for mapping (tag, lookup_indices) to feature_index.
-        # For example, ('liga', (2,3,7)) --> 23.
+        # Build a table for mapping (tag, lookup_indices, var_key) to feature_index.
+        # For example, ('liga', (2,3,7), ()) --> 23.
+        self._table_feature_indices = {}
         feature_indices = {}
         required_feature_indices = {}  # ('latn', 'DEU') --> 23
         scripts = {}  # 'latn' --> {'DEU': [23, 24]} for feature #23,24
@@ -999,7 +1000,19 @@ class Builder(object):
                         "stash debug information. See fonttools#2065."
                     )
 
-            feature_key = (feature_tag, lookup_key)
+            variations = self.feature_variations_.get(key, {})
+            var_key = tuple(
+                (
+                    conditionset,
+                    tuple(
+                        b.lookup_index
+                        for b in builders
+                        if b.table == tag and b.lookup_index is not None
+                    ),
+                )
+                for conditionset, builders in variations.items()
+            )
+            feature_key = (feature_tag, lookup_key, var_key)
             feature_index = feature_indices.get(feature_key)
             if feature_index is None:
                 feature_index = len(table.FeatureList.FeatureRecord)
@@ -1011,6 +1024,7 @@ class Builder(object):
                 frec.Feature.LookupCount = len(lookup_indices)
                 table.FeatureList.FeatureRecord.append(frec)
                 feature_indices[feature_key] = feature_index
+            self._table_feature_indices[key] = feature_index
             scripts.setdefault(script, {}).setdefault(lang, []).append(feature_index)
             if self.required_features_.get((script, lang)) == feature_tag:
                 required_feature_indices[(script, lang)] = feature_index
@@ -1064,27 +1078,95 @@ class Builder(object):
         return table.ScriptList2, table.FeatureList2, table.LookupList2
 
     def makeFeatureVariations(self, table, table_tag):
-        feature_vars = {}
-        has_any_variations = False
-        # Sort out which lookups to build, gather their indices
-        for (_, _, feature_tag), variations in self.feature_variations_.items():
-            feature_vars[feature_tag] = []
-            for conditionset, builders in variations.items():
-                raw_conditionset = self.conditionsets_[conditionset]
-                indices = []
-                for b in builders:
-                    if b.table != table_tag:
-                        continue
-                    assert b.lookup_index is not None
-                    indices.append(b.lookup_index)
-                    has_any_variations = True
-                feature_vars[feature_tag].append((raw_conditionset, indices))
+        from fontTools.varLib.errors import VarLibValidationError
+        from fontTools.varLib.featureVars import (
+            buildConditionTable,
+            buildFeatureTableSubstitutionRecord,
+        )
 
-        if has_any_variations:
-            for feature_tag, conditions_and_lookups in feature_vars.items():
-                addFeatureVariationsRaw(
-                    self.font, table, conditions_and_lookups, feature_tag
+        # Group by normalized condition tuple so equivalent conditionsets
+        # coalesce into a single FeatureVariationRecord, and keep NULL last.
+        by_condition = {}
+        for key, variations in self.feature_variations_.items():
+            feature_index = self._table_feature_indices.get(key)
+            if feature_index is None:
+                continue
+            _, _, feature_tag = key
+            for conditionset, builders in variations.items():
+                indices = [
+                    b.lookup_index
+                    for b in builders
+                    if b.table == table_tag and b.lookup_index is not None
+                ]
+                if not indices:
+                    continue
+                raw_conditionset = (
+                    {} if conditionset == "NULL" else self.conditionsets_[conditionset]
                 )
+                cond_key = tuple(sorted(raw_conditionset.items()))
+                by_condition.setdefault(cond_key, {})[feature_index] = (
+                    feature_tag,
+                    indices,
+                )
+
+        if not by_condition:
+            return
+
+        if table.Version < 0x00010001:
+            table.Version = 0x00010001
+
+        axisIndices = {
+            axis.axisTag: axisIndex
+            for axisIndex, axis in enumerate(self.font["fvar"].axes)
+        }
+
+        ordered_conditions = [c for c in by_condition if c] + (
+            [()] if () in by_condition else []
+        )
+
+        fv_records = []
+        for cond_key in ordered_conditions:
+            condition_table = []
+            for axisTag, (minValue, maxValue) in cond_key:
+                if minValue > maxValue:
+                    raise VarLibValidationError(
+                        "A condition set has a minimum value above the maximum value."
+                    )
+                condition_table.append(
+                    buildConditionTable(axisIndices[axisTag], minValue, maxValue)
+                )
+
+            sub_records = []
+            for feature_index, (feature_tag, indices) in sorted(
+                by_condition[cond_key].items()
+            ):
+                existing = table.FeatureList.FeatureRecord[
+                    feature_index
+                ].Feature.LookupListIndex
+                combined = (
+                    indices + existing if feature_tag == "rvrn" else existing + indices
+                )
+                sub_records.append(
+                    buildFeatureTableSubstitutionRecord(feature_index, combined)
+                )
+
+            fvr = otTables.FeatureVariationRecord()
+            if condition_table:
+                fvr.ConditionSet = otTables.ConditionSet()
+                fvr.ConditionSet.ConditionTable = condition_table
+                fvr.ConditionSet.ConditionCount = len(condition_table)
+            else:
+                fvr.ConditionSet = None
+            fvr.FeatureTableSubstitution = otTables.FeatureTableSubstitution()
+            fvr.FeatureTableSubstitution.Version = 0x00010000
+            fvr.FeatureTableSubstitution.SubstitutionRecord = sub_records
+            fvr.FeatureTableSubstitution.SubstitutionCount = len(sub_records)
+            fv_records.append(fvr)
+
+        table.FeatureVariations = otTables.FeatureVariations()
+        table.FeatureVariations.Version = 0x00010000
+        table.FeatureVariations.FeatureVariationRecord = fv_records
+        table.FeatureVariations.FeatureVariationCount = len(fv_records)
 
     def any_feature_variations(self, feature_tag, table_tag):
         for (_, _, feature), variations in self.feature_variations_.items():
