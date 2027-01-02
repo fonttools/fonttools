@@ -74,6 +74,19 @@ class BoundsPen(ControlBoundsPen):
     ``bounds`` attribute of the pen object. It's a 4-tuple::
 
             (xMin, yMin, xMax, yMax)
+
+    The control point of this quadratic curve is at y=100, but the
+    curve reaches its maximum at y=50:
+
+    >>> def arch(pen):
+    ...     pen.moveTo((0, 0))
+    ...     pen.qCurveTo((50, 100), (100, 0))
+    ...     pen.endPath()
+    ...     return pen.bounds
+    >>> arch(ControlBoundsPen(None))
+    (0, 0, 100, 100)
+    >>> arch(BoundsPen(None))
+    (0, 0, 100, 50.0)
     """
 
     def _curveToOne(self, bcp1, bcp2, pt):
