@@ -782,7 +782,7 @@ class WOFF2DirectoryEntry(DirectoryEntry):
     @transformVersion.setter
     def transformVersion(self, value):
         assert 0 <= value <= 3
-        self.flags |= value << 6
+        self.flags = (self.flags & 0x3F) | (value << 6)
 
     @property
     def transformed(self):
