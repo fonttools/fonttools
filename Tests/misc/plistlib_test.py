@@ -97,6 +97,12 @@ def test_io(tmpdir, parametrized_pl):
         plistlib.load("filename")
 
 
+def test_aware_datetime():
+    date = datetime.datetime.fromisoformat("2024-03-01T01:30:00+05:30")
+    data = plistlib.dumps({"date": date})
+    assert plistlib.loads(data)["date"] == datetime.datetime(2024, 2, 29, 20, 0)
+
+
 def test_invalid_type():
     pl = [object()]
 

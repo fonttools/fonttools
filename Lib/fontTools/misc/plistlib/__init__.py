@@ -15,7 +15,7 @@ from typing import (
 )
 import warnings
 from io import BytesIO
-from datetime import datetime
+from datetime import UTC, datetime
 from base64 import b64encode, b64decode
 from numbers import Integral
 from types import SimpleNamespace
@@ -78,6 +78,8 @@ def _date_from_string(s: str) -> datetime:
 
 
 def _date_to_string(d: datetime) -> str:
+    if d.utcoffset() is not None:
+        d = d.astimezone(UTC)
     return "%04d-%02d-%02dT%02d:%02d:%02dZ" % (
         d.year,
         d.month,
